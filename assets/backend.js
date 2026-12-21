@@ -487,6 +487,17 @@ API.api_getPeriodTimes = async function () {
     .map(function (x) { return { p: Number(x.p), start: String(x.start || ''), end: String(x.end || '') }; });
 };
 
+
+// ---------- ค้นหาเกียรติบัตร (อ่านชีตเดิมผ่าน Bridge) ----------
+var CERT_ACTS = null;
+API.api_certActivities = async function () {
+  if (CERT_ACTS) return CERT_ACTS;
+  CERT_ACTS = await bridge('certActivities', {}, true);
+  return CERT_ACTS;
+};
+API.api_certSearch = async function (sheet, q) { return bridge('certSearch', { sheet: String(sheet || ''), q: String(q || '') }, true); };
+API.api_certCount = async function (sheet, row) { try { return await bridge('certCount', { sheet: String(sheet), row: Number(row) }, true); } catch (e) { return { counted: false }; } };
+
 // ---------- แอดมิน: จัดการเนื้อหาทั่วไป ----------
 API.api_adminGetAll = async function (t, sheet) {
   await me(); var tb = managed(sheet);

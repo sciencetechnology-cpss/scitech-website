@@ -29,6 +29,7 @@
         <a href="#" data-page="calendar" class="nav-link">ปฏิทินกิจกรรม</a>
         <a href="#" data-page="documents" class="nav-link">เอกสารดาวน์โหลด</a>
         <a href="#" data-page="exambank" class="nav-link">คลังข้อสอบ</a>
+        <a href="#" data-page="certs" class="nav-link">ค้นหาเกียรติบัตร</a>
         <a href="#" data-page="contact" class="nav-link">ติดต่อเรา</a>
       </nav>
     </div>
@@ -110,7 +111,7 @@
     home: renderHome, news: renderNewsList, newsDetail: renderNewsDetail,
     staff: renderStaff, staffDetail: renderStaffDetail, curriculum: renderCurriculum, studentworks: renderStudentWorks,
     gallery: renderGallery, calendar: renderCalendar, documents: renderDocuments,
-    exambank: renderExamBank, contact: renderContact
+    exambank: renderExamBank, certs: renderCerts, contact: renderContact
   };
 
   document.querySelectorAll('.nav-link').forEach(function (link) {
@@ -578,6 +579,52 @@
   var EXAM_BANK_DATA = [];
   var ALL_EXAM_TAGS = [];
   var EXAM_ACTIVE_TAGS = [];
+
+
+  // ---------- ค้นหาเกียรติบัตร (ข้อมูลจากชีต "ฐานข้อมูลเกียรติบัตร" เดิม ผ่าน Bridge) ----------
+  var CERT_TIMER = null, CERT_SEQ = 0;
+  function renderCerts() {
+    set('<h1 class="page-title">ค้นหาเกียรติบัตร</h1><p class="page-subtitle">พิมพ์ชื่อ-นามสกุล หรือเลขที่เกียรติบัตร (อย่างน้อย 3 ตัวอักษร) แล้วกดดาวน์โหลดไฟล์เกียรติบัตร</p>' +
+      '<div class="detail-box" style="margin-bottom:18px;">' +
+      '<div class="form-group"><label>กิจกรรม</label><select class="form-control" id="cert-act"><option value="">ทุกกิจกรรม</option></select></div>' +
+      '<div class="form-group" style="margin-bottom:0;"><label>ชื่อ-นามสกุล หรือ เลขที่เกียรติบัตร</label>' +
+      '<input class="form-control" id="cert-q" placeholder="เช่น สมชาย หรือ 8339" autocomplete="off" oninput="certSoon()" onkeydown="if(event.key===\'Enter\'){certSearch();}"></div>' +
+      '<div style="margin-top:12px;"><button class="btn btn-accent" onclick="certSearch()">🔍 ค้นหา</button></div></div>' +
+      '<div id="cert-result"></div>');
+    google.script.run.withSuccessHandler(function (acts) {
+      var sel = document.getElementById('cert-act');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">ทุกกิจกรรม</option>' + acts.map(function (a) { return '<option value="' + esc(a.sheet) + '">' + esc(a.name) + '</option>'; }).join('');
+    }).withFailureHandler(function (e) {
+      var box = document.getElementById('cert-result'); if (box) box.innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>';
+    }).api_certActivities();
+  }
+  function certSoon() { clearTimeout(CERT_TIMER); CERT_TIMER = setTimeout(function () { var q = (document.getElementById('cert-q') || {}).value || ''; if (q.replace(/\s/g, '').length >= 3) certSearch(); }, 600); }
+  function certSearch() {
+    var qEl = document.getElementById('cert-q'), box = document.getElementById('cert-result');
+    if (!qEl || !box) return;
+    var q = qEl.value.trim();
+    if (q.replace(/\s/g, '').length < 3) { box.innerHTML = '<div class="empty-state">พิมพ์อย่างน้อย 3 ตัวอักษร</div>'; return; }
+    var mine = ++CERT_SEQ;
+    box.innerHTML = '<div class="loading-box">กำลังค้นหา...</div>';
+    google.script.run.withSuccessHandler(function (res) {
+      if (mine !== CERT_SEQ) return;
+      if (!res.results.length) { box.innerHTML = '<div class="empty-state">ไม่พบเกียรติบัตรที่ตรงกับ "' + esc(q) + '" — ลองพิมพ์ชื่อหรือนามสกุลบางส่วน หรือเลือก "ทุกกิจกรรม"</div>'; return; }
+      box.innerHTML = '<div style="font-size:13.5px;color:var(--text-light);margin-bottom:10px;">พบ ' + res.total + ' รายการ' + (res.total > res.results.length ? ' (แสดง ' + res.results.length + ' รายการแรก — พิมพ์ให้เจาะจงขึ้นเพื่อกรอง)' : '') + '</div>' +
+        res.results.map(function (r) {
+          return '<div class="detail-box" style="margin-bottom:10px;display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;">' +
+            '<div style="min-width:240px;flex:1;"><div style="font-weight:600;">' + esc(r.name) + '</div>' +
+            '<div style="font-size:13.5px;color:var(--text-light);">' + esc(r.activity) + (r.type ? ' · ' + esc(r.type) : '') + '</div>' +
+            (r.award ? '<div style="font-size:13.5px;">🏅 ' + esc(r.award) + '</div>' : '') +
+            '<div style="font-size:12.5px;color:var(--text-light);">เลขที่เกียรติบัตร ' + esc(r.number || '-') + '</div></div>' +
+            (r.link ? '<a class="btn btn-accent btn-sm" href="' + esc(r.link) + '" target="_blank" rel="noopener" onclick="google.script.run.api_certCount(\'' + esc(r.sheet) + '\',' + Number(r.row) + ')">⬇️ ดาวน์โหลด</a>' : '<span style="font-size:13px;color:var(--text-light);">ยังไม่มีไฟล์</span>') +
+            '</div>';
+        }).join('');
+    }).withFailureHandler(function (e) {
+      if (mine !== CERT_SEQ) return;
+      box.innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>';
+    }).api_certSearch(document.getElementById('cert-act').value, q);
+  }
 
   function renderExamBank() {
     EXAM_ACTIVE_TAGS = [];
