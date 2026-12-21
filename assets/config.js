@@ -8,5 +8,5 @@ window.CPS_CONFIG = {
   BRIDGE_URL: 'https://script.google.com/macros/s/AKfycbz5D2iEsEk4rfyjFr_hbDrVc85zZTe6u1YRfNpOECZe2CXOwtQAvsBKexSs1yMhs4N4/exec',
 
   // อีเมลสมมติสำหรับล็อกอินด้วยชื่อผู้ใช้ (ผู้ใช้ไม่ต้องรู้) ต้องตรงกับค่าใน Bridge.gs
-  LOGIN_EMAIL_DOMAIN: 'cpss-admin.app'
+  LOGIN_EMAIL_DOMAIN: 'cpss.ac.th'
 };

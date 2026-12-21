@@ -7,7 +7,7 @@
 'use strict';
 var C = window.CPS_CONFIG || {};
 var CONFIGURED = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY && !/YOUR-/.test(C.SUPABASE_URL + C.SUPABASE_ANON_KEY));
-var LOGIN_DOMAIN = C.LOGIN_EMAIL_DOMAIN || 'cpss-admin.app';
+var LOGIN_DOMAIN = C.LOGIN_EMAIL_DOMAIN || 'cpss.ac.th';
 
 // ================= ตรรกะล้วนจากระบบเดิม (ไม่แตะฐานข้อมูล) =================
 var SCHEDULE_MAIN_SHEET_ = 'แบบตรวจสอบตารางสอน';
