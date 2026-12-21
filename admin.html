@@ -241,7 +241,10 @@
       { key: 'full_name', label: 'ชื่อ-นามสกุล', type: 'text', required: true },
       { key: 'position', label: 'ตำแหน่ง', type: 'text', placeholder: 'เช่น ครู คศ.2 / หัวหน้ากลุ่มสาระฯ' },
       { key: 'role_in_group', label: 'หน้าที่ในกลุ่มสาระฯ', type: 'text' },
-      { key: 'education', label: 'ประวัติการศึกษา', type: 'textarea', placeholder: 'เช่น ปริญญาตรี วท.บ. (ฟิสิกส์) มหาวิทยาลัยขอนแก่น' },
+      { key: 'education', label: 'ประวัติการศึกษา (รายละเอียดเพิ่มเติม เช่น ชื่อสถาบัน)', type: 'textarea', placeholder: 'เช่น ปริญญาตรี วท.บ. (ฟิสิกส์) มหาวิทยาลัยขอนแก่น' },
+      { key: 'edu_bachelor', label: 'ปริญญาตรี — สาขาวิชา (ใช้ประกอบการจัดสอนแทน)', type: 'select', options: ['', 'วิทยาศาสตร์ทั่วไป', 'ฟิสิกส์', 'เคมี', 'ชีววิทยา', 'คอมพิวเตอร์'] },
+      { key: 'edu_master', label: 'ปริญญาโท — สาขาวิชา', type: 'select', options: ['', 'วิทยาศาสตร์ทั่วไป', 'ฟิสิกส์', 'เคมี', 'ชีววิทยา', 'คอมพิวเตอร์'] },
+      { key: 'edu_doctorate', label: 'ปริญญาเอก — สาขาวิชา', type: 'select', options: ['', 'วิทยาศาสตร์ทั่วไป', 'ฟิสิกส์', 'เคมี', 'ชีววิทยา', 'คอมพิวเตอร์'] },
       { key: 'photo_url', label: 'รูปภาพ', type: 'image', folder: 'Staff' },
       { key: 'email', label: 'อีเมล', type: 'text' },
       { key: 'phone', label: 'เบอร์โทร', type: 'text' },
@@ -428,7 +431,7 @@
           (f.hint ? '<div style="font-size:12px;color:var(--text-light);margin-top:4px;">' + f.hint + '</div>' : '');
       } else if (f.type === 'select') {
         html += '<select class="form-control" id="field-' + f.key + '">' +
-          f.options.map(function (o) { return '<option value="' + o + '"' + (o === val ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
+          f.options.map(function (o) { return '<option value="' + o + '"' + (o === val ? ' selected' : '') + '>' + (o === '' ? '— ไม่มี / ไม่ระบุ —' : o) + '</option>'; }).join('') + '</select>';
       } else if (f.type === 'staff_select') {
         html += '<select class="form-control" id="field-' + f.key + '"><option value="">-- ไม่ระบุ --</option>' +
           (STAFF_CACHE || []).map(function (s) {
@@ -1088,19 +1091,19 @@
   function subSetHtml() {
     var d = SUB.data, isSuper = d.isSuper, sc = SUB.draftCfg || (SUB.draftCfg = JSON.parse(JSON.stringify(d.cfg))), sg = d.sign || {};
     var dis = isSuper ? '' : ' disabled';
-    var colors = ['#e8590c', '#7048e8', '#1c7ed6', '#2b8a3e'];
+    var colors = ['#e8590c', '#7048e8', '#1c7ed6', '#2b8a3e', '#c2255c'];
     var crit = sc.order.map(function (k, i) {
       return '<div class="sub-crit" style="border-left-color:' + colors[i] + ';"><span class="sub-rank" style="background:' + colors[i] + ';">' + (i + 1) + '</span>' +
         '<div style="flex:1;min-width:160px;"><b>' + SUB_CRIT_TXT[k][0] + '</b><div class="sub-muted">' + SUB_CRIT_TXT[k][1] + '</div></div>' +
         '<label style="font-size:12px;">น้ำหนัก<input type="number" class="form-control" min="0" max="100" style="width:80px;" data-sw="' + k + '" value="' + esc(sc.w[k]) + '"' + dis + '></label>' +
-        '<button class="btn btn-sm btn-outline" onclick="subMove(' + i + ',-1)"' + (i && isSuper ? '' : ' disabled') + '>↑</button><button class="btn btn-sm btn-outline" onclick="subMove(' + i + ',1)"' + (i < 3 && isSuper ? '' : ' disabled') + '>↓</button>' +
+        '<button class="btn btn-sm btn-outline" onclick="subMove(' + i + ',-1)"' + (i && isSuper ? '' : ' disabled') + '>↑</button><button class="btn btn-sm btn-outline" onclick="subMove(' + i + ',1)"' + (i < sc.order.length - 1 && isSuper ? '' : ' disabled') + '>↓</button>' +
         '<label style="font-size:13px;"><input type="checkbox" data-son="' + k + '"' + (sc.on[k] ? ' checked' : '') + dis + '> ใช้</label></div>';
     }).join('');
     var ex = d.staff.map(function (s) { return '<label style="display:inline-block;margin:3px 12px 3px 0;font-size:13.5px;"><input type="checkbox" data-ex="' + esc(s.id) + '"' + (sc.exclude.indexOf(s.id) >= 0 ? ' checked' : '') + dis + '> ' + esc(s.name) + '</label>'; }).join('');
     var sgIn = function (k, lab, ph) { return '<div class="form-group" style="margin:0;"><label>' + lab + '</label><input class="form-control" id="sg-' + k + '" value="' + esc(sg[k] || '') + '" placeholder="' + esc(ph || '') + '"' + dis + '></div>'; };
     return (isSuper ? '' : '<div style="padding:10px 12px;background:#fff7e0;border-radius:8px;font-size:13.5px;margin-bottom:12px;">เฉพาะ Super Admin เท่านั้นที่แก้ไขการตั้งค่าได้</div>') +
       '<div class="sub-grid2"><div class="detail-box"><h3 style="margin:0 0 6px;color:var(--primary-dark);">ลำดับเกณฑ์การเสนอครูสอนแทน</h3><p style="margin:0 0 10px;font-size:13px;color:var(--text-light);">ระบบให้คะแนนครูที่ว่างในคาบนั้นตามเกณฑ์ด้านล่าง เกณฑ์ลำดับบนมีน้ำหนักมากกว่า ปรับลำดับด้วยปุ่มลูกศร หรือแก้น้ำหนักเองได้</p>' + crit +
-      '<button class="btn btn-sm btn-outline" onclick="subAutoW()"' + dis + '>ตั้งน้ำหนักตามลำดับอัตโนมัติ (8·4·2·1)</button></div>' +
+      '<button class="btn btn-sm btn-outline" onclick="subAutoW()"' + dis + '>ตั้งน้ำหนักตามลำดับอัตโนมัติ (8·6·4·2·1)</button></div>' +
       '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">ข้อจำกัด</h3><div style="display:flex;gap:10px;flex-wrap:wrap;">' +
       '<div class="form-group" style="margin:0;"><label>คาบสอน + สอนแทน ไม่เกิน (คาบ/วัน)</label><input type="number" class="form-control" id="sc-maxday" min="1" max="14" value="' + esc(sc.maxDay) + '"' + dis + '></div>' +
       '<div class="form-group" style="margin:0;"><label>สอนแทนไม่เกิน (คาบ/วัน/คน)</label><input type="number" class="form-control" id="sc-maxsub" min="1" max="14" value="' + esc(sc.maxSubDay) + '"' + dis + '></div>' +
@@ -1113,6 +1116,7 @@
   }
   var SUB_CRIT_TXT = {
     similar: ['วิชาใกล้เคียง', 'สอนวิชาเดียวกัน วิชาในกลุ่มเดียวกัน หรือสอนชั้นนี้อยู่แล้ว'],
+    major: ['วุฒิตรงสาขา', 'วุฒิ ป.ตรี/โท/เอก ตรงกับสาขาของวิชาที่ต้องสอนแทน (ฟิสิกส์ เคมี ชีววิทยา คอมพิวเตอร์ วิทยาศาสตร์ทั่วไป) — กรอกวุฒิที่เมนู "บุคลากร"'],
     fewDay: ['วันนั้นสอนน้อย', 'วันนั้นมีคาบสอนรวมคาบสอนแทนน้อย'],
     fewSub: ['สอนแทนมาแล้วน้อย', 'จำนวนครั้งที่เคยสอนแทนสะสมน้อย เพื่อความเป็นธรรม'],
     near: ['อยู่ใกล้คาบสอนเดิม', 'ครูมีคาบสอนติดกับคาบที่ต้องแทน (ไม่ต้องรอนาน)']
@@ -1127,7 +1131,7 @@
     SUB.data.sign = SUB.draftSign;
   }
   function subMove(i, dir) { subReadDraft(); var o = SUB.draftCfg.order, j = i + dir; var t = o[i]; o[i] = o[j]; o[j] = t; subRender(); }
-  function subAutoW() { subReadDraft(); SUB.draftCfg.order.forEach(function (k, i) { SUB.draftCfg.w[k] = [8, 4, 2, 1][i]; }); subRender(); }
+  function subAutoW() { subReadDraft(); SUB.draftCfg.order.forEach(function (k, i) { SUB.draftCfg.w[k] = [8, 6, 4, 2, 1][i]; }); subRender(); }
   function subSaveSettings() {
     subReadDraft();
     var btn = document.getElementById('sc-save'); btn.disabled = true;

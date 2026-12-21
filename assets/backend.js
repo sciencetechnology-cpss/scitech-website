@@ -303,7 +303,7 @@ var TABLE = { News: 'sci_news', Staff: 'sci_staff', Curriculum: 'sci_curriculum'
   Documents: 'sci_documents', ExamBank: 'sci_exam_bank', Gallery: 'sci_gallery' };
 var COLS = {
   News: 'title,content,image_url,category,published_date,author,status,created_at',
-  Staff: 'prefix,full_name,position,role_in_group,photo_url,email,phone,order_no,status,education,attachment_folder_id',
+  Staff: 'prefix,full_name,position,role_in_group,photo_url,email,phone,order_no,status,education,edu_bachelor,edu_master,edu_doctorate,attachment_folder_id',
   Curriculum: 'level,subject_name,code,description,teacher,file_url,order_no,status',
   Gallery: 'album_name,event_date,cover_url,photo_count,photos_json,external_link,folder_id,status,synced_at',
   CalendarEvents: 'event_name,event_date,start_time,end_time,location,description,created_at',
@@ -679,8 +679,8 @@ function subValidDate_(d) {
   return d;
 }
 async function subStaffList() {
-  var rows = await fetchAll(function () { return sb.from('sci_staff').select('id,prefix,full_name,status').neq('status', 'inactive').order('seq'); });
-  return rows.map(function (s) { return { id: String(s.id), name: (s.prefix || '') + s.full_name }; });
+  var rows = await fetchAll(function () { return sb.from('sci_staff').select('id,prefix,full_name,status,edu_bachelor,edu_master,edu_doctorate').neq('status', 'inactive').order('seq'); });
+  return rows.map(function (s) { return { id: String(s.id), name: (s.prefix || '') + s.full_name, edu: { bachelor: s.edu_bachelor || '', master: s.edu_master || '', doctorate: s.edu_doctorate || '' } }; });
 }
 async function subPeriodTimes() { return API.api_getPeriodTimes(); }
 API.api_adminSubSavePeriodTimes = async function (t, timesJson) {
@@ -796,26 +796,49 @@ API.api_adminSubHistory = async function (t, fromDate, toDate) {
 // ================= จัดสอนแทน: เครื่องมือเสนอแผน (แบบ EasyTeach — 3 แผน ให้คะแนนตามเกณฑ์) =================
 var SUB_CRIT = {
   similar: ['วิชาใกล้เคียง', 'สอนวิชาเดียวกัน วิชาในกลุ่มเดียวกัน หรือสอนชั้นนี้อยู่แล้ว'],
+  major:   ['วุฒิตรงสาขา', 'วุฒิ ป.ตรี/โท/เอก ตรงกับสาขาของวิชาที่ต้องสอนแทน (ฟิสิกส์ เคมี ชีววิทยา คอมพิวเตอร์ วิทยาศาสตร์ทั่วไป)'],
   fewDay:  ['วันนั้นสอนน้อย', 'วันนั้นมีคาบสอนรวมคาบสอนแทนน้อย'],
   fewSub:  ['สอนแทนมาแล้วน้อย', 'จำนวนครั้งที่เคยสอนแทนสะสมน้อย เพื่อความเป็นธรรม'],
   near:    ['อยู่ใกล้คาบสอนเดิม', 'ครูมีคาบสอนติดกับคาบที่ต้องแทน (ไม่ต้องรอนาน)']
 };
 function subCfgNorm_(c) {
   c = c || {};
-  var d = { order: ['similar', 'fewDay', 'fewSub', 'near'], on: { similar: true, fewDay: true, fewSub: true, near: true },
-            w: { similar: 8, fewDay: 4, fewSub: 2, near: 1 }, maxDay: 7, maxSubDay: 2, plans: 3, exclude: [] };
+  var d = { order: ['similar', 'major', 'fewDay', 'fewSub', 'near'], on: { similar: true, major: true, fewDay: true, fewSub: true, near: true },
+            w: { similar: 8, major: 6, fewDay: 4, fewSub: 2, near: 1 }, maxDay: 7, maxSubDay: 2, plans: 3, exclude: [] };
   var o = {};
   Object.keys(d).forEach(function (k) { o[k] = d[k]; });
   Object.keys(c).forEach(function (k) { if (k !== 'on' && k !== 'w') o[k] = c[k]; });
   o.on = {}; o.w = {};
   Object.keys(d.on).forEach(function (k) { o.on[k] = c.on && k in c.on ? !!c.on[k] : d.on[k]; o.w[k] = c.w && k in c.w ? Number(c.w[k]) || 0 : d.w[k]; });
-  var ord = (c.order || []).filter(function (k) { return d.on.hasOwnProperty(k); });
-  o.order = ord.length === 4 ? ord : d.order;
+  var ord = (c.order || []).filter(function (k, i, a) { return d.on.hasOwnProperty(k) && a.indexOf(k) === i; });
+  d.order.forEach(function (k) { if (ord.indexOf(k) < 0) ord.push(k); });   // เกณฑ์ใหม่ที่ยังไม่มีในค่าที่บันทึกไว้ ต่อท้ายลำดับ
+  o.order = ord;
   o.maxDay = Math.max(1, Math.min(14, Number(o.maxDay) || 7));
   o.maxSubDay = Math.max(1, Math.min(14, Number(o.maxSubDay) || 2));
   o.plans = Math.max(1, Math.min(3, Number(o.plans) || 3));
   o.exclude = (o.exclude || []).map(String);
   return o;
+}
+
+// สาขาของวิชา: เดาจากชื่อวิชา/รหัสวิชา → ฟิสิกส์ | เคมี | ชีววิทยา | คอมพิวเตอร์ | วิทยาศาสตร์ทั่วไป
+var SUB_FIELDS = ['วิทยาศาสตร์ทั่วไป', 'ฟิสิกส์', 'เคมี', 'ชีววิทยา', 'คอมพิวเตอร์'];
+function subFieldOf_(name, code) {
+  var t = String(name || '') + ' ' + String(code || '');
+  if (/ฟิสิกส์|physics/i.test(t)) return 'ฟิสิกส์';
+  if (/เคมี|chem/i.test(t)) return 'เคมี';
+  if (/ชีววิทยา|ชีวะ|bio/i.test(t)) return 'ชีววิทยา';
+  if (/คอมพิวเตอร์|วิทยาการคำนวณ|เทคโนโลยี|การออกแบบ|programming|computer|ict/i.test(t)) return 'คอมพิวเตอร์';
+  return 'วิทยาศาสตร์ทั่วไป';
+}
+// 1 = ตรงสาขา, 0.7 = วุฒิเฉพาะสาขาสอนวิชาวิทยาศาสตร์ทั่วไป, 0.5 = วุฒิวิทยาศาสตร์ทั่วไปสอนวิชาเฉพาะสาขา, 0 = ไม่ตรง
+function subMajorScore_(edu, field) {
+  if (!edu || !field) return 0;
+  var have = [edu.bachelor, edu.master, edu.doctorate].filter(Boolean);
+  if (!have.length) return 0;
+  if (have.indexOf(field) >= 0) return 1;
+  if (field === 'วิทยาศาสตร์ทั่วไป') return have.some(function (f) { return f !== 'คอมพิวเตอร์'; }) ? 0.7 : 0;
+  if (field !== 'คอมพิวเตอร์' && have.indexOf('วิทยาศาสตร์ทั่วไป') >= 0) return 0.5;
+  return 0;
 }
 function subCodeOf_(v) { return String(v || '').split(/[,\s]+/).filter(Boolean)[0] || ''; }
 function subClassKey_(v) { var m = String(v || '').match(/(\d+)\s*\/\s*(\d+)/); return m ? m[1] + '/' + m[2] : ''; }
@@ -856,6 +879,7 @@ function SubEngine(data) {
   // ctx: { busy:{ 'id|period':1 }, dayCnt:{ id:n } } = ภาระสอนแทนที่จัดไปแล้วในวันนี้
   self.candidates = function (it, ctx) {
     var out = [], code = subCodeOf_(it.subject_code), grp = code.slice(0, 3), letter = code.charAt(0), cls = subClassKey_(it.class_room);
+    var field = subFieldOf_(it.subject_name, it.subject_code);
     data.staff.forEach(function (st) {
       var id = String(st.id);
       if (id === String(it.staff_id) || cfg.exclude.indexOf(id) >= 0 || !hasTable[id]) return;
@@ -865,6 +889,7 @@ function SubEngine(data) {
       var pr = prof[id] || { codes: {}, grps: {}, letters: {}, classes: {} };
       var v = {
         similar: code && pr.codes[code] ? 1 : code && pr.grps[grp] ? 0.7 : cls && pr.classes[cls] ? 0.5 : code && pr.letters[letter] ? 0.35 : 0,
+        major: subMajorScore_(st.edu, field),
         fewDay: Math.max(0, 1 - (tc + sd) / N),
         fewSub: 1 - (hist[id] || 0) / histMax,
         near: (busy[id + '|' + (it.period - 1)] || busy[id + '|' + (it.period + 1)]) ? 1 : 0
@@ -872,6 +897,7 @@ function SubEngine(data) {
       var score = 0; cfg.order.forEach(function (k) { if (cfg.on[k]) score += (Number(cfg.w[k]) || 0) * v[k]; });
       var why = [];
       if (v.similar === 1) why.push('สอนวิชานี้'); else if (v.similar >= 0.7) why.push('วิชากลุ่มเดียวกัน'); else if (v.similar >= 0.5) why.push('สอนชั้นนี้');
+      if (v.major === 1) why.push('วุฒิตรงสาขา' + field); else if (v.major > 0) why.push('วุฒิใกล้เคียง (' + field + ')');
       if (v.near) why.push('ติดคาบสอนเดิม');
       why.push('วันนั้นสอน ' + tc + (sd ? '+' + sd : '') + ' คาบ'); why.push('สอนแทนแล้ว ' + (hist[id] || 0) + ' ครั้ง');
       out.push({ staff_id: id, name: st.name, score: score, why: why });
@@ -914,7 +940,7 @@ function SubEngine(data) {
   };
 }
 if (typeof window !== 'undefined') window.SubEngine = SubEngine;
-if (typeof module !== 'undefined') module.exports = { SubEngine: SubEngine, subCfgNorm_: subCfgNorm_ };
+if (typeof module !== 'undefined') module.exports = { SubEngine: SubEngine, subCfgNorm_: subCfgNorm_, subFieldOf_: subFieldOf_, subMajorScore_: subMajorScore_ };
 
 // ================= ตัวห่อ google.script.run =================
 function makeRunner() {

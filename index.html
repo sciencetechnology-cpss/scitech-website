@@ -350,6 +350,9 @@
         '<div style="margin-top:10px;font-size:13.5px;color:var(--text-light);">' +
         (s.email ? '📧 ' + esc(s.email) + '<br>' : '') +
         (s.phone ? '📞 ' + esc(s.phone) : '') + '</div></div></div>' +
+        ((s.edu_bachelor || s.edu_master || s.edu_doctorate) ? '<h3 style="color:var(--primary-dark);margin-bottom:8px;">วุฒิการศึกษา</h3><div style="margin-bottom:14px;line-height:1.9;">' +
+          (s.edu_doctorate ? '🎓 ปริญญาเอก สาขา' + esc(s.edu_doctorate) + '<br>' : '') + (s.edu_master ? '🎓 ปริญญาโท สาขา' + esc(s.edu_master) + '<br>' : '') +
+          (s.edu_bachelor ? '🎓 ปริญญาตรี สาขา' + esc(s.edu_bachelor) : '') + '</div>' : '') +
         (s.education ? '<h3 style="color:var(--primary-dark);margin-bottom:8px;">ประวัติการศึกษา</h3>' +
           '<div style="white-space:pre-wrap;margin-bottom:24px;">' + esc(s.education) + '</div>' : '') +
         '<div id="staff-schedule-box"></div>' +
