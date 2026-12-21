@@ -386,7 +386,7 @@ API.api_deleteAdmin = async function (t, id) { await needSuper(); await bridge('
 API.api_getSiteConfig = async function () {
   needSb();
   var rows = ck(await sb.from('sci_config').select('key,value'));
-  var cfg = {}; rows.forEach(function (r) { cfg[r.key] = r.value; });
+  var cfg = {}; rows.forEach(function (r) { if (!/^sub_/.test(r.key)) cfg[r.key] = r.value; });
   return cfg;
 };
 API.api_getNews = async function (limit) {
@@ -723,7 +723,7 @@ API.api_adminSubGetData = async function (t, dateStr, term) {
   var slots = res2[0];
   var allSubs = res2[1].map(function (r) {
     return { id: String(r.id), leave_id: String(r.leave_id), date: String(r.date), period: Number(r.period), absent_staff_id: String(r.absent_staff_id),
-      substitute_staff_id: String(r.substitute_staff_id || ''), status: r.status, note: r.note, term: String(r.term) };
+      substitute_staff_id: String(r.substitute_staff_id || ''), status: r.status, note: r.note, term: String(r.term), plan: String(r.plan || '') };
   });
   var history = {};
   allSubs.forEach(function (r) { if (r.status === 'assigned' && r.date < dateStr) history[r.substitute_staff_id] = (history[r.substitute_staff_id] || 0) + 1; });
@@ -732,7 +732,13 @@ API.api_adminSubGetData = async function (t, dateStr, term) {
   var subjName = {};
   res2[2].forEach(function (r) { if (r.subject_code && r.subject_name && !subjName[r.subject_code]) subjName[r.subject_code] = r.subject_name; });
   plan.items.forEach(function (it) { it.subject_name = subjName[String(it.subject_code).split(', ')[0]] || ''; });
+  var hist2 = {};
+  allSubs.forEach(function (r) { if (r.status === 'assigned' && r.substitute_staff_id && r.date !== dateStr) hist2[r.substitute_staff_id] = (hist2[r.substitute_staff_id] || 0) + 1; });
+  var cfgRows = ck(await sb.from('sci_config').select('key,value').in('key', ['sub_cfg', 'sub_sign']));
+  var cfgMap = {}; cfgRows.forEach(function (r) { try { cfgMap[r.key] = JSON.parse(r.value); } catch (e) { cfgMap[r.key] = null; } });
+  var slim = slots.map(function (x) { return { staff_id: String(x.staff_id), day: Number(x.day), period: Number(x.period), subject_code: x.subject_code || '', class_room: x.class_room || '' }; });
   return { date: dateStr, dow: plan.dow, term: term, terms: terms, staff: staff, items: plan.items, periodTimes: res[3], isSuper: who.role === 'super_admin',
+    savedPlan: (allSubs.filter(function (r) { return r.date === dateStr && r.plan; })[0] || {}).plan || '', slots: slim, hist: hist2, cfg: subCfgNorm_(cfgMap.sub_cfg), sign: cfgMap.sub_sign || {},
     noTimetable: plan.noTimetable.map(function (id) { return { staff_id: id, name: nameOf[id] || id }; }),
     leaves: leaves.filter(function (l) { return l.date_from <= dateStr && dateStr <= l.date_to; }).map(function (l) { l.name = nameOf[l.staff_id] || l.staff_id; return l; }) };
 };
@@ -755,6 +761,22 @@ API.api_adminSubAssign = async function (t, leaveId, dateStr, term, period, subI
   ck(await sb.rpc('sci_sub_assign', { p_leave: String(leaveId), p_date: subValidDate_(dateStr), p_term: String(term), p_period: Number(period), p_sub: String(subId || ''), p_note: String(note || '') }));
   return { success: true };
 };
+API.api_adminSubSavePlan = async function (t, dateStr, term, planId, itemsJson) {
+  await me();
+  var items = typeof itemsJson === 'string' ? JSON.parse(itemsJson) : itemsJson;
+  if (!Array.isArray(items)) throw new Error('ข้อมูลแผนไม่ถูกต้อง');
+  var clean_ = items.filter(function (x) { return x && x.sub; }).map(function (x) { return { leave: String(x.leave), period: Number(x.period), sub: String(x.sub) }; });
+  var r = ck(await sb.rpc('sci_sub_save_plan', { p_date: subValidDate_(dateStr), p_term: String(term), p_plan: String(planId || ''), p_items: clean_ }));
+  return r;
+};
+API.api_adminSubSaveSettings = async function (t, cfgJson, signJson) {
+  await needSuper();
+  var cfg = subCfgNorm_(typeof cfgJson === 'string' ? JSON.parse(cfgJson) : cfgJson);
+  var sign = typeof signJson === 'string' ? JSON.parse(signJson) : (signJson || {});
+  var s2 = {}; ['maker', 'makerPos', 'deputy', 'deputyPos', 'director', 'directorPos'].forEach(function (k) { s2[k] = String(sign[k] || '').slice(0, 120); });
+  ck(await sb.from('sci_config').upsert([{ key: 'sub_cfg', value: JSON.stringify(cfg) }, { key: 'sub_sign', value: JSON.stringify(s2) }], { onConflict: 'key' }));
+  return { success: true, cfg: cfg, sign: s2 };
+};
 API.api_adminSubClear = async function (t, id) { await me(); ck(await sb.from('sci_substitutions').delete().eq('id', String(id))); return { success: true }; };
 API.api_adminSubHistory = async function (t, fromDate, toDate) {
   await me();
@@ -769,6 +791,130 @@ API.api_adminSubHistory = async function (t, fromDate, toDate) {
   rows.forEach(function (r) { if (r.status === 'assigned' && r.substitute) counts[r.substitute] = (counts[r.substitute] || 0) + 1; });
   return { rows: rows, counts: Object.keys(counts).map(function (k) { return { name: k, count: counts[k] }; }).sort(function (a, b) { return b.count - a.count; }) };
 };
+
+
+// ================= จัดสอนแทน: เครื่องมือเสนอแผน (แบบ EasyTeach — 3 แผน ให้คะแนนตามเกณฑ์) =================
+var SUB_CRIT = {
+  similar: ['วิชาใกล้เคียง', 'สอนวิชาเดียวกัน วิชาในกลุ่มเดียวกัน หรือสอนชั้นนี้อยู่แล้ว'],
+  fewDay:  ['วันนั้นสอนน้อย', 'วันนั้นมีคาบสอนรวมคาบสอนแทนน้อย'],
+  fewSub:  ['สอนแทนมาแล้วน้อย', 'จำนวนครั้งที่เคยสอนแทนสะสมน้อย เพื่อความเป็นธรรม'],
+  near:    ['อยู่ใกล้คาบสอนเดิม', 'ครูมีคาบสอนติดกับคาบที่ต้องแทน (ไม่ต้องรอนาน)']
+};
+function subCfgNorm_(c) {
+  c = c || {};
+  var d = { order: ['similar', 'fewDay', 'fewSub', 'near'], on: { similar: true, fewDay: true, fewSub: true, near: true },
+            w: { similar: 8, fewDay: 4, fewSub: 2, near: 1 }, maxDay: 7, maxSubDay: 2, plans: 3, exclude: [] };
+  var o = {};
+  Object.keys(d).forEach(function (k) { o[k] = d[k]; });
+  Object.keys(c).forEach(function (k) { if (k !== 'on' && k !== 'w') o[k] = c[k]; });
+  o.on = {}; o.w = {};
+  Object.keys(d.on).forEach(function (k) { o.on[k] = c.on && k in c.on ? !!c.on[k] : d.on[k]; o.w[k] = c.w && k in c.w ? Number(c.w[k]) || 0 : d.w[k]; });
+  var ord = (c.order || []).filter(function (k) { return d.on.hasOwnProperty(k); });
+  o.order = ord.length === 4 ? ord : d.order;
+  o.maxDay = Math.max(1, Math.min(14, Number(o.maxDay) || 7));
+  o.maxSubDay = Math.max(1, Math.min(14, Number(o.maxSubDay) || 2));
+  o.plans = Math.max(1, Math.min(3, Number(o.plans) || 3));
+  o.exclude = (o.exclude || []).map(String);
+  return o;
+}
+function subCodeOf_(v) { return String(v || '').split(/[,\s]+/).filter(Boolean)[0] || ''; }
+function subClassKey_(v) { var m = String(v || '').match(/(\d+)\s*\/\s*(\d+)/); return m ? m[1] + '/' + m[2] : ''; }
+
+// data: ผลจาก api_adminSubGetData  |  ovr: ข้อกำหนดเฉพาะราย (ไม่ใช้ในการคำนวณ)
+function SubEngine(data) {
+  var self = this;
+  var cfg = subCfgNorm_(data.cfg);
+  var dow = data.dow;
+  var N = Math.max(1, (data.periodTimes || []).length || 8);
+  var prof = {}, teach = {}, hasTable = {}, busy = {};
+  (data.slots || []).forEach(function (x) {
+    var id = String(x.staff_id); hasTable[id] = true;
+    var p = prof[id] = prof[id] || { codes: {}, grps: {}, letters: {}, classes: {} };
+    var c = subCodeOf_(x.subject_code);
+    if (c) { p.codes[c] = 1; p.grps[c.slice(0, 3)] = 1; p.letters[c.charAt(0)] = 1; }
+    var ck_ = subClassKey_(x.class_room); if (ck_) p.classes[ck_] = 1;
+    if (Number(x.day) === dow) { busy[id + '|' + x.period] = true; teach[id] = (teach[id] || 0) + 1; }
+  });
+  var leaveOn = function (id, period) {
+    return (data.leaves || []).some(function (l) { return String(l.staff_id) === id && period >= (Number(l.period_from) || 1) && period <= (Number(l.period_to) || 10); });
+  };
+  var hist = data.hist || {};
+  var histMax = 1; Object.keys(hist).forEach(function (k) { histMax = Math.max(histMax, hist[k]); });
+  self.cfg = cfg;
+  self.key = function (it) { return it.leave_id + '~' + it.period; };
+  // ครูร่วมสอน: ครูอื่นที่สอนวิชา+ชั้นเดียวกันในคาบเดียวกัน และไม่ได้ลา
+  self.coTeachers = function (it) {
+    var cr = subClassKey_(it.class_room), code = subCodeOf_(it.subject_code);
+    if (!cr || !code) return [];
+    var ids = {};
+    (data.slots || []).forEach(function (x) {
+      var id = String(x.staff_id);
+      if (id !== String(it.staff_id) && Number(x.day) === dow && Number(x.period) === it.period && subClassKey_(x.class_room) === cr && subCodeOf_(x.subject_code) === code && !leaveOn(id, it.period)) ids[id] = 1;
+    });
+    return Object.keys(ids);
+  };
+  // ctx: { busy:{ 'id|period':1 }, dayCnt:{ id:n } } = ภาระสอนแทนที่จัดไปแล้วในวันนี้
+  self.candidates = function (it, ctx) {
+    var out = [], code = subCodeOf_(it.subject_code), grp = code.slice(0, 3), letter = code.charAt(0), cls = subClassKey_(it.class_room);
+    data.staff.forEach(function (st) {
+      var id = String(st.id);
+      if (id === String(it.staff_id) || cfg.exclude.indexOf(id) >= 0 || !hasTable[id]) return;
+      if (busy[id + '|' + it.period] || ctx.busy[id + '|' + it.period] || leaveOn(id, it.period)) return;
+      var tc = teach[id] || 0, sd = ctx.dayCnt[id] || 0;
+      if (tc + sd + 1 > cfg.maxDay || sd + 1 > cfg.maxSubDay) return;
+      var pr = prof[id] || { codes: {}, grps: {}, letters: {}, classes: {} };
+      var v = {
+        similar: code && pr.codes[code] ? 1 : code && pr.grps[grp] ? 0.7 : cls && pr.classes[cls] ? 0.5 : code && pr.letters[letter] ? 0.35 : 0,
+        fewDay: Math.max(0, 1 - (tc + sd) / N),
+        fewSub: 1 - (hist[id] || 0) / histMax,
+        near: (busy[id + '|' + (it.period - 1)] || busy[id + '|' + (it.period + 1)]) ? 1 : 0
+      };
+      var score = 0; cfg.order.forEach(function (k) { if (cfg.on[k]) score += (Number(cfg.w[k]) || 0) * v[k]; });
+      var why = [];
+      if (v.similar === 1) why.push('สอนวิชานี้'); else if (v.similar >= 0.7) why.push('วิชากลุ่มเดียวกัน'); else if (v.similar >= 0.5) why.push('สอนชั้นนี้');
+      if (v.near) why.push('ติดคาบสอนเดิม');
+      why.push('วันนั้นสอน ' + tc + (sd ? '+' + sd : '') + ' คาบ'); why.push('สอนแทนแล้ว ' + (hist[id] || 0) + ' ครั้ง');
+      out.push({ staff_id: id, name: st.name, score: score, why: why });
+    });
+    return out.sort(function (a, b) { return (b.score - a.score) || String(a.name).localeCompare(String(b.name), 'th'); });
+  };
+  self.baseCtx = function (items) {   // ภาระสอนแทนที่ "ไม่อยู่ในรายการที่กำลังจัด" (เช่น ลาคนละช่วงแต่วันเดียวกัน)
+    return { busy: {}, dayCnt: {} };
+  };
+  self.makePlans = function () {
+    var items = data.items, sumW = 0;
+    cfg.order.forEach(function (k) { if (cfg.on[k]) sumW += Number(cfg.w[k]) || 0; }); sumW = sumW || 1;
+    var ST = [{ id: 'A', lab: 'แผน A · ตามเกณฑ์', desc: 'เลือกครูคะแนนสูงสุดตามลำดับเกณฑ์ที่ตั้งไว้' },
+              { id: 'B', lab: 'แผน B · กระจายภาระ', desc: 'หลีกเลี่ยงให้ครูคนเดียวรับหลายคาบ' },
+              { id: 'C', lab: 'แผน C · ทางเลือกสำรอง', desc: 'ใช้ครูลำดับถัดไป ไม่ซ้ำกับแผน A' }].slice(0, cfg.plans);
+    var plans = [];
+    ST.forEach(function (st) {
+      var ctx = { busy: {}, dayCnt: {} }, used = {}, asg = {};
+      var order = items.map(function (it) { return [it, self.coTeachers(it).length ? 99 : self.candidates(it, ctx).length]; })
+        .sort(function (a, b) { return a[1] - b[1]; }).map(function (x) { return x[0]; });
+      order.forEach(function (it) {
+        var k = self.key(it);
+        if (self.coTeachers(it).length) { asg[k] = { v: '__co', score: 0 }; return; }
+        var cs = self.candidates(it, ctx);
+        if (st.id === 'B') cs = cs.map(function (c) { c.adj = c.score - (used[c.staff_id] || 0) * sumW * 0.7; return c; }).sort(function (a, b) { return b.adj - a.adj; });
+        if (st.id === 'C') { var a = plans[0] && plans[0].asg[k] && plans[0].asg[k].v; if (cs.length > 1 && cs[0].staff_id === a) cs = cs.slice(1).concat([cs[0]]); }
+        var pick = cs[0];
+        if (!pick) { asg[k] = { v: '__self', score: 0 }; return; }
+        asg[k] = { v: pick.staff_id, score: pick.score };
+        ctx.busy[pick.staff_id + '|' + it.period] = 1; ctx.dayCnt[pick.staff_id] = (ctx.dayCnt[pick.staff_id] || 0) + 1; used[pick.staff_id] = (used[pick.staff_id] || 0) + 1;
+      });
+      var vals = Object.keys(asg).map(function (k) { return asg[k]; });
+      var real = vals.filter(function (x) { return x.v && x.v.charAt(0) !== '_'; });
+      var people = {}; real.forEach(function (x) { people[x.v] = 1; });
+      plans.push({ id: st.id, lab: st.lab, desc: st.desc, asg: asg, filled: real.length, self: vals.filter(function (x) { return x.v === '__self'; }).length,
+        co: vals.filter(function (x) { return x.v === '__co'; }).length, people: Object.keys(people).length,
+        score: real.length ? real.reduce(function (a, x) { return a + x.score; }, 0) / real.length / sumW * 100 : 0 });
+    });
+    return plans;
+  };
+}
+if (typeof window !== 'undefined') window.SubEngine = SubEngine;
+if (typeof module !== 'undefined') module.exports = { SubEngine: SubEngine, subCfgNorm_: subCfgNorm_ };
 
 // ================= ตัวห่อ google.script.run =================
 function makeRunner() {

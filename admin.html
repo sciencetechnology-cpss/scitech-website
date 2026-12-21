@@ -747,10 +747,13 @@
   // ---------------- ตารางสอนรายบุคคล: ตัดภาพจากไฟล์ PDF ตารางสอนของโรงเรียน (Super Admin) ----------------
 
   // ==SUB_START==
-  // ---------------- จัดสอนแทน (Admin / Super Admin) ----------------
-  var SUB = { date: '', term: '', data: null, history: null };
-  var SUB_LEAVE_TYPES = ['ลาป่วย', 'ลากิจ', 'ลาพักผ่อน', 'ไปราชการ', 'อื่นๆ'];
+  // ---------------- จัดสอนแทน (แบบ EasyTeach: แจ้งลา → เสนอ 3 แผน → เอกสาร/แจ้งเตือน → ประวัติ → ตั้งค่าเกณฑ์) ----------------
+  var SUB = { date: '', term: '', data: null, tab: 'leave', res: null, pick: 0, ovr: {}, eng: null, hist: null, histFrom: '', histTo: '', draftCfg: null };
+  var SUB_LEAVE_TYPES = ['ลาป่วย', 'ลากิจ', 'ไปราชการ', 'ลาพักผ่อน', 'อบรม/สัมมนา', 'ลาคลอด', 'อื่นๆ'];
   var SUB_DAYS = ['', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
+  var SUB_SPECIAL = { '__self': 'มอบงานให้นักเรียนศึกษาด้วยตนเอง', '__co': 'ครูร่วมสอนดูแลแทน', '__none': 'ไม่ต้องจัดสอนแทน', '': '— ยังไม่จัด —' };
+  var SUB_ST2V = { none: '__none', self: '__self', co: '__co' };
+  var SUB_TABS = [['leave', '1. แจ้งลา'], ['plan', '2. จัดสอนแทน'], ['doc', '3. เอกสารและแจ้งเตือน'], ['hist', 'ประวัติและสถิติ'], ['set', 'ตั้งค่าเกณฑ์']];
 
   function localDateStr(d) {
     d = d || new Date();
@@ -762,46 +765,379 @@
     var months = ['', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
     return Number(p[2]) + ' ' + months[Number(p[1])] + ' ' + (Number(p[0]) + 543);
   }
+  function subAddDays(str, n) { var p = str.split('-'); return localDateStr(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n)); }
+  function subPlace(p) { p = String(p || '').trim(); return !p ? '' : (/^ห้อง/.test(p) ? p : 'ห้อง ' + p); }
+  function subName(id) { var s = (SUB.data && SUB.data.staff || []).filter(function (x) { return x.id === String(id); })[0]; return s ? s.name : ''; }
+  function subWho(v) { return v in SUB_SPECIAL ? SUB_SPECIAL[v] : subName(v); }
 
   function loadSubstitute() {
-    SUB.date = SUB.date || localDateStr(); SUB.history = null;
+    SUB.date = SUB.date || localDateStr(); SUB.hist = null;
     var body = document.getElementById('admin-body');
-    body.innerHTML = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">🔄 จัดสอนแทน</h2></div>' +
-      '<div class="detail-box" style="margin-bottom:16px;"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">' +
-      '<div class="form-group" style="margin:0;"><label>วันที่ (ค่าเริ่มต้น = วันนี้ เลือกย้อนหลัง/ล่วงหน้าเพื่อทดสอบได้)</label><input type="date" class="form-control" id="sub-date" value="' + SUB.date + '" onchange="subChangeDate()"></div>' +
-      '<div class="form-group" style="margin:0;"><label>ภาคเรียนของตารางสอน</label><select class="form-control" id="sub-term" onchange="subChangeTerm()"><option>กำลังโหลด...</option></select></div>' +
-      '<button class="btn btn-outline" onclick="subToday()">วันนี้</button>' +
-      '</div><div id="sub-dayinfo" style="margin-top:10px;font-size:13.5px;color:var(--text-light);"></div></div>' +
-      '<div id="sub-times"></div><div id="sub-leave-form"></div><div id="sub-plan"></div><div id="sub-history"></div>';
+    body.innerHTML = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">🔄 ระบบจัดสอนแทน</h2></div>' +
+      '<p style="margin:4px 0 12px;color:var(--text-light);font-size:13.5px;">แจ้งครูลา ระบบตรวจคาบที่ต้องมีผู้สอนแทน เสนอหลายแผนตามเกณฑ์ที่ตั้งไว้ ให้เจ้าหน้าที่เลือก แล้วบันทึก พิมพ์เอกสารมอบหมาย และส่งแจ้งทาง LINE / Telegram</p>' +
+      '<div class="sub-tabs" id="sub-tabs"></div>' +
+      '<div id="sub-datebar"></div><div id="sub-body"></div>';
     subReload();
   }
-  function subToday() { SUB.date = localDateStr(); document.getElementById('sub-date').value = SUB.date; SUB.term = ''; subReload(); }
-  function subChangeDate() { SUB.date = document.getElementById('sub-date').value || localDateStr(); SUB.term = ''; subReload(); }
+  function subSetTab(t) { SUB.tab = t; subRender(); }
+  function subToday() { SUB.date = localDateStr(); SUB.term = ''; subReload(); }
+  function subChangeDate() { var v = document.getElementById('sub-date').value; if (v) { SUB.date = v; SUB.term = ''; subReload(); } }
+  function subShiftDate(n) { SUB.date = subAddDays(SUB.date, n); SUB.term = ''; subReload(); }
   function subChangeTerm() { SUB.term = document.getElementById('sub-term').value; subReload(); }
 
   function subReload() {
     return gsRun('api_adminSubGetData', TOKEN, SUB.date, SUB.term).then(function (d) {
-      SUB.data = d; SUB.term = d.term;
-      var sel = document.getElementById('sub-term');
-      if (!sel) return;
-      var terms = d.terms.length ? d.terms : [d.term];
-      sel.innerHTML = terms.map(function (t) { return '<option value="' + esc(t) + '"' + (t === d.term ? ' selected' : '') + '>ภาคเรียน ' + esc(t) + '</option>'; }).join('');
-      var info = d.dow >= 1 && d.dow <= 5 ? 'วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date) : 'วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date) + ' — วันหยุดสุดสัปดาห์ ไม่มีคาบสอน';
-      if (!d.terms.length) info += ' · ⚠️ ยังไม่มีข้อมูลตารางสอนรายบุคคล (ให้ Super Admin นำเข้าที่เมนู "นำเข้าตารางสอน" ก่อน)';
-      document.getElementById('sub-dayinfo').innerHTML = esc(info);
-      subRenderTimes(); subRenderLeaveForm(); subRenderPlan();
-      if (!SUB.history) subLoadHistory();
+      SUB.data = d; SUB.term = d.term; SUB.res = null; SUB.ovr = {}; SUB.draftCfg = null;
+      subRender();
     }).catch(function (err) { showToast(err.message, true); });
   }
-
+  function subRender() {
+    var d = SUB.data; if (!d) return;
+    document.getElementById('sub-tabs').innerHTML = SUB_TABS.map(function (t) {
+      return '<button class="' + (t[0] === SUB.tab ? 'on' : '') + '" onclick="subSetTab(\'' + t[0] + '\')">' + t[1] + '</button>';
+    }).join('');
+    var showDate = SUB.tab === 'leave' || SUB.tab === 'plan' || SUB.tab === 'doc';
+    var terms = d.terms.length ? d.terms : [d.term];
+    var info = 'วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date);
+    var warn = d.dow < 1 || d.dow > 5 ? '<span class="sub-pill warn">ไม่ใช่วันเรียน</span>' : '';
+    document.getElementById('sub-datebar').innerHTML = showDate ?
+      '<div class="detail-box" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">' +
+      '<div class="form-group" style="margin:0;"><label>วันที่</label><input type="date" class="form-control" id="sub-date" value="' + esc(d.date) + '" onchange="subChangeDate()"></div>' +
+      '<button class="btn btn-outline" onclick="subShiftDate(-1)" aria-label="วันก่อนหน้า">‹</button><button class="btn btn-outline" onclick="subToday()">วันนี้</button><button class="btn btn-outline" onclick="subShiftDate(1)" aria-label="วันถัดไป">›</button>' +
+      '<div class="form-group" style="margin:0;"><label>ภาคเรียนของตารางสอน</label><select class="form-control" id="sub-term" onchange="subChangeTerm()">' +
+      terms.map(function (t) { return '<option value="' + esc(t) + '"' + (t === d.term ? ' selected' : '') + '>ภาคเรียน ' + esc(t) + '</option>'; }).join('') + '</select></div>' +
+      '<span class="sub-pill">' + esc(info) + '</span>' + warn + '</div>' +
+      (!d.terms.length ? '<div style="margin-top:10px;color:#b3261e;font-size:13.5px;">⚠️ ยังไม่มีข้อมูลตารางสอนรายบุคคล (ให้ Super Admin นำเข้าที่เมนู "นำเข้าตารางสอน" ก่อน)</div>' : '') + '</div>' : '';
+    var box = document.getElementById('sub-body');
+    if (SUB.tab === 'leave') box.innerHTML = subLeaveHtml();
+    else if (SUB.tab === 'plan') box.innerHTML = subPlanHtml();
+    else if (SUB.tab === 'doc') box.innerHTML = subDocHtml();
+    else if (SUB.tab === 'hist') { box.innerHTML = '<div class="empty-state">กำลังโหลด...</div>'; subLoadHistory(); }
+    else box.innerHTML = subSetHtml();
+  }
 
   function subPT(p) {
     var t = (SUB.data && SUB.data.periodTimes || []).filter(function (x) { return x.p === Number(p); })[0];
     return t ? t.start + '–' + t.end : '';
   }
   function subPLabel(p) { var t = subPT(p); return 'คาบ ' + p + (t ? ' (' + t + ')' : ''); }
+  function subToMin(v) { var p = v.split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+  function subFromMin(m) { var h = Math.floor(m / 60), mm = m % 60; return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm; }
+  function subSlotHtml(it) {
+    var l1 = [it.subject_code, it.subject_name].filter(Boolean).join(' ');
+    var html = '';
+    if (l1) html += '<div>' + esc(l1) + '</div>';
+    if (it.class_room) html += '<div>' + esc(it.class_room) + '</div>';
+    if (it.place) html += '<div style="font-size:12px;color:var(--text-light);">' + esc(subPlace(it.place)) + '</div>';
+    if (it.label) html += '<div style="font-size:12.5px;">' + esc(it.label) + '</div>';
+    return html || '-';
+  }
+  function subSlotText(it) { return [it.subject_code, it.class_room, subPlace(it.place), it.label].filter(Boolean).join(' '); }
+
+  // ===== แท็บ 1: แจ้งลา =====
+  function subLeaveHtml() {
+    var d = SUB.data;
+    var periodOpts = function (sel) { var h = ''; for (var i = 1; i <= 10; i++) h += '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + subPLabel(i) + '</option>'; return h; };
+    var rows = d.leaves.map(function (l) {
+      var its = d.items.filter(function (x) { return x.leave_id === l.id; });
+      var done = its.filter(function (x) { return x.sub; }).length;
+      var st = its.length ? (done >= its.length ? '<span class="sub-pill ok">จัดครบ</span>' : '<span class="sub-pill warn">จัดแล้ว ' + done + '/' + its.length + '</span>') : '<span class="sub-pill">ไม่มีคาบสอน</span>';
+      var all = Number(l.period_from) <= 1 && Number(l.period_to) >= 10;
+      return '<tr><td>' + esc(l.name) + '</td><td><span class="sub-pill" style="background:#ffe8e3;color:#b3402a;">' + esc(l.leave_type) + '</span></td><td>' + subThaiDate(l.date_from) + (l.date_to !== l.date_from ? ' – ' + subThaiDate(l.date_to) : '') +
+        '</td><td>' + (all ? 'ทั้งวัน' : 'คาบ ' + l.period_from + '–' + l.period_to) + '</td><td>' + its.length + '</td><td>' + st + '</td><td>' + esc(l.reason || '') +
+        '</td><td><button class="btn btn-sm btn-danger" onclick="subDeleteLeave(\'' + esc(l.id) + '\')">ลบ</button></td></tr>';
+    }).join('');
+    return '<div class="detail-box" style="margin-bottom:16px;"><h3 style="margin:0 0 10px;color:var(--primary-dark);">บันทึกการลา / ไปราชการ</h3>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">' +
+      '<div class="form-group" style="margin:0;min-width:220px;"><label>ครูที่ลา</label><select class="form-control" id="lv-staff" onchange="subLeavePreview()">' +
+      d.staff.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-group" style="margin:0;"><label>ประเภท</label><select class="form-control" id="lv-type">' + SUB_LEAVE_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-group" style="margin:0;"><label>ตั้งแต่วันที่</label><input type="date" class="form-control" id="lv-from" value="' + esc(SUB.date) + '"></div>' +
+      '<div class="form-group" style="margin:0;"><label>ถึงวันที่ (ลาหลายวัน)</label><input type="date" class="form-control" id="lv-to" value="' + esc(SUB.date) + '"></div>' +
+      '</div><div style="margin-top:10px;"><div style="font-size:13px;color:var(--text-light);margin-bottom:4px;">ช่วงที่ลา</div>' +
+      '<label style="margin-right:14px;"><input type="radio" name="lv-all" value="1" checked onchange="subLeaveAll()"> ทั้งวัน</label><label><input type="radio" name="lv-all" value="0" onchange="subLeaveAll()"> เฉพาะคาบ</label>' +
+      '<span id="lv-periods" style="display:none;margin-left:12px;"><select class="form-control" id="lv-pf" style="display:inline-block;width:auto;">' + periodOpts(1) + '</select> ถึง <select class="form-control" id="lv-pt" style="display:inline-block;width:auto;">' + periodOpts(10) + '</select></span></div>' +
+      '<div class="form-group" style="margin:10px 0 0;"><label>หมายเหตุ</label><input class="form-control" id="lv-reason" placeholder="เช่น ไปราชการที่ สพม."></div>' +
+      '<div id="lv-preview" style="margin:10px 0;padding:8px 12px;background:#eef6ff;border-radius:8px;font-size:13.5px;"></div>' +
+      '<button class="btn btn-accent" id="lv-btn" onclick="subAddLeave()">บันทึกการลา</button>' +
+      '<span style="font-size:12.5px;color:var(--text-light);margin-left:8px;">ข้อมูลการลาเห็นเฉพาะผู้ดูแลระบบ ไม่แสดงในหน้าเว็บสาธารณะ</span></div>' +
+      '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">ครูที่ลาในวันที่ ' + subThaiDate(SUB.date) + ' (' + d.leaves.length + ' คน)</h3>' +
+      (d.leaves.length ? '<div class="sub-scroll"><table class="admin-table"><thead><tr><th>ครู</th><th>ประเภท</th><th>วันที่</th><th>ช่วง</th><th>คาบที่ต้องแทน</th><th>สถานะ</th><th>หมายเหตุ</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div style="margin-top:12px;"><button class="btn btn-accent" onclick="subSetTab(\'plan\')">ตรวจสอบคาบและจัดสอนแทน →</button></div>' : '<div class="empty-state">ยังไม่มีครูลาในวันนี้</div>') + '</div>';
+  }
+  function subLeaveAll() {
+    var all = document.querySelector('[name=lv-all]:checked').value === '1';
+    document.getElementById('lv-periods').style.display = all ? 'none' : 'inline';
+    subLeavePreview();
+  }
+  function subLeavePreview() {
+    var el = document.getElementById('lv-preview'); if (!el) return;
+    var id = document.getElementById('lv-staff').value, d = SUB.data;
+    var ps = d.slots.filter(function (x) { return x.staff_id === id && x.day === d.dow; }).map(function (x) { return x.period; }).sort(function (a, b) { return a - b; });
+    el.textContent = d.dow < 1 || d.dow > 5 ? 'วันที่เลือกไม่ใช่วันเรียน' : (ps.length ? 'วันนี้ครูมีคาบสอน ' + ps.length + ' คาบ: คาบ ' + ps.join(', ') : 'วันนี้ครูไม่มีคาบสอน (หรือยังไม่มีตารางสอนของครูท่านนี้)');
+  }
+  function subAddLeave() {
+    var all = document.querySelector('[name=lv-all]:checked').value === '1';
+    var btn = document.getElementById('lv-btn'); btn.disabled = true;
+    gsRun('api_adminSubAddLeave', TOKEN, document.getElementById('lv-staff').value, document.getElementById('lv-from').value, document.getElementById('lv-to').value,
+      document.getElementById('lv-type').value, all ? 1 : document.getElementById('lv-pf').value, all ? 10 : document.getElementById('lv-pt').value, document.getElementById('lv-reason').value)
+      .then(function () { showToast('บันทึกการลาแล้ว'); return subReload(); })
+      .catch(function (err) { showToast(err.message, true); })
+      .then(function () { var b = document.getElementById('lv-btn'); if (b) b.disabled = false; });
+  }
+  function subDeleteLeave(id) {
+    if (!confirm('ลบรายการลานี้ (และการจัดสอนแทนที่เกี่ยวข้องทั้งหมด)?')) return;
+    gsRun('api_adminSubDeleteLeave', TOKEN, id).then(function () { showToast('ลบแล้ว'); return subReload(); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+
+  // ===== แท็บ 2: จัดสอนแทน (เสนอแผน) =====
+  function subEnsurePlans() {
+    if (SUB.res) return;
+    SUB.eng = new SubEngine(SUB.data);
+    SUB.res = SUB.eng.makePlans();
+    SUB.ovr = {}; SUB.pick = 0;
+    var saved = SUB.data.items.filter(function (x) { return x.sub; });
+    saved.forEach(function (x) { SUB.ovr[SUB.eng.key(x)] = x.sub.status === 'assigned' ? x.sub.staff_id : (SUB_ST2V[x.sub.status] || ''); });
+    var idx = SUB.res.map(function (p) { return p.id; }).indexOf(SUB.data.savedPlan);
+    if (idx >= 0) SUB.pick = idx;
+  }
+  function subEff(it) {
+    var k = SUB.eng.key(it);
+    if (k in SUB.ovr) return SUB.ovr[k];
+    var pl = SUB.res[SUB.pick]; return pl && pl.asg[k] ? pl.asg[k].v : '';
+  }
+  function subPlanHtml() {
+    var d = SUB.data;
+    if (!d.items.length) return '<div class="detail-box"><div class="empty-state">' + (d.leaves.length ? 'ผู้ลาในวันนี้ไม่มีคาบสอนในช่วงที่ลา' : (d.dow < 1 || d.dow > 5 ? 'วันหยุดสุดสัปดาห์ ไม่มีคาบสอน' : 'ไม่มีคาบที่ต้องจัดสอนแทนในวันนี้')) + '</div><button class="btn btn-outline" onclick="subSetTab(\'leave\')">ไปแจ้งลา</button></div>';
+    subEnsurePlans();
+    var R = SUB.res, eng = SUB.eng;
+    var cards = R.map(function (pl, i) {
+      return '<button class="sub-pcard' + (i === SUB.pick ? ' on' : '') + '" onclick="subPickPlan(' + i + ')"><b>' + esc(pl.lab) + '</b><span class="sub-muted">' + esc(pl.desc) + '</span>' +
+        '<span class="sub-pills"><span class="sub-pill ok">จัดได้ ' + pl.filled + '/' + d.items.length + '</span><span class="sub-pill">ใช้ครู ' + pl.people + ' คน</span><span class="sub-pill" style="background:#e3f1ff;color:#1b5fa8;">ความเหมาะสม ' + Math.round(pl.score) + '%</span>' +
+        (pl.self ? '<span class="sub-pill warn">ศึกษาเอง ' + pl.self + '</span>' : '') + (pl.co ? '<span class="sub-pill">ครูร่วมสอน ' + pl.co + '</span>' : '') + '</span></button>';
+    }).join('');
+    var eff = {}; d.items.forEach(function (it) { eff[eng.key(it)] = subEff(it); });
+    var clash = {}, seen = {};
+    d.items.forEach(function (it) { var v = eff[eng.key(it)]; if (!v || v.charAt(0) === '_') return; var k = v + '|' + it.period; if (seen[k]) { clash[eng.key(it)] = 1; clash[seen[k]] = 1; } else seen[k] = eng.key(it); });
+    var rows = d.items.map(function (it) {
+      var k = eng.key(it), v = eff[k];
+      var ctx = { busy: {}, dayCnt: {} };
+      d.items.forEach(function (o) { var ov = eff[eng.key(o)]; if (eng.key(o) !== k && ov && ov.charAt(0) !== '_') { ctx.busy[ov + '|' + o.period] = 1; ctx.dayCnt[ov] = (ctx.dayCnt[ov] || 0) + 1; } });
+      var cs = eng.candidates(it, ctx).slice(0, 12), cur = cs.filter(function (c) { return c.staff_id === v; })[0];
+      var hasCo = eng.coTeachers(it).length > 0;
+      var opts = [];
+      if (hasCo) opts.push(['__co', SUB_SPECIAL.__co]);
+      cs.forEach(function (c) { opts.push([c.staff_id, c.name + ' · ' + Math.round(c.score)]); });
+      if (v && v.charAt(0) !== '_' && !cur) opts.push([v, subName(v) + ' (เลือกไว้เดิม)']);
+      opts.push(['__self', SUB_SPECIAL.__self], ['__none', SUB_SPECIAL.__none], ['', SUB_SPECIAL['']]);
+      var sel = '<select class="form-control sub-sel" data-key="' + esc(k) + '" onchange="subOv(this)">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+      return '<div class="sub-item' + (clash[k] ? ' clash' : '') + '"><div class="sub-col-period"><b>คาบ ' + it.period + '</b>' + (subPT(it.period) ? '<div class="sub-muted">' + subPT(it.period) + '</div>' : '') + '</div>' +
+        '<div class="sub-col-teacher">' + esc(it.name) + '<div class="sub-muted">' + esc(it.leave_type || '') + '</div></div>' +
+        '<div class="sub-col-slot">' + subSlotHtml(it) + '</div>' +
+        '<div class="sub-col-act">' + sel + (cur ? '<div class="sub-pills">' + cur.why.map(function (w) { return '<span class="sub-pill">' + esc(w) + '</span>'; }).join('') + '</div>' : '') +
+        (clash[k] ? '<div style="color:#b3261e;font-size:12.5px;">ครูคนนี้ถูกจัดซ้ำในคาบเดียวกัน</div>' : '') +
+        (it.sub ? '<span class="sub-pill ok">บันทึกแล้ว</span>' : '<span class="sub-pill">ร่าง</span>') + '</div></div>';
+    }).join('');
+    var nc = d.noTimetable.length ? '<div style="margin:0 0 12px;padding:10px 12px;background:#fff7e0;border-radius:8px;font-size:13.5px;">⚠️ ไม่พบข้อมูลตารางสอนในภาคเรียนนี้ของ: <b>' + d.noTimetable.map(function (x) { return esc(x.name); }).join(', ') + '</b></div>' : '';
+    return nc + '<div class="detail-box" style="margin-bottom:14px;"><h3 style="margin:0 0 4px;color:var(--primary-dark);">เลือกแผนการสอนแทน</h3>' +
+      '<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-light);">ระบบตรวจพบ ' + d.items.length + ' คาบที่ต้องมีผู้สอนแทน และเสนอ ' + R.length + ' แผน เลือกแผนแล้วปรับรายคาบได้ (รายชื่อเรียงตามคะแนนเกณฑ์ ตัวเลขท้ายชื่อคือคะแนน)</p><div class="sub-pcards">' + cards + '</div></div>' +
+      '<div class="sub-list">' + rows + '</div>' +
+      '<div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><button class="btn btn-accent" id="sub-save-btn" onclick="subSavePlan()">บันทึกแผนนี้</button>' +
+      '<button class="btn btn-outline" onclick="subRecalc()">คำนวณแผนใหม่</button><span class="sub-muted">หลังบันทึก ไปที่แท็บ "เอกสารและแจ้งเตือน" เพื่อพิมพ์และส่งแจ้งครู</span></div>';
+  }
+  function subPickPlan(i) { SUB.pick = i; SUB.ovr = {}; subRender(); }
+  function subOv(el) { SUB.ovr[el.getAttribute('data-key')] = el.value; subRender(); }
+  function subRecalc() { SUB.res = null; subRender(); }
+  function subSavePlan() {
+    var eng = SUB.eng, items = [], seen = {}, dup = false;
+    SUB.data.items.forEach(function (it) {
+      var v = subEff(it); if (!v) return;
+      if (v.charAt(0) !== '_') { var k = v + '|' + it.period; if (seen[k]) dup = true; seen[k] = 1; }
+      items.push({ leave: it.leave_id, period: it.period, sub: v === '__none' ? 'NONE' : v === '__self' ? 'SELF' : v === '__co' ? 'CO' : v });
+    });
+    if (dup) { showToast('มีครูถูกจัดซ้ำในคาบเดียวกัน แก้ไขก่อนบันทึก', true); return; }
+    if (!items.length) { showToast('ยังไม่ได้เลือกผู้สอนแทนสักคาบ', true); return; }
+    var btn = document.getElementById('sub-save-btn'); btn.disabled = true;
+    gsRun('api_adminSubSavePlan', TOKEN, SUB.date, SUB.term, SUB.res[SUB.pick].id, JSON.stringify(items))
+      .then(function (r) { showToast('บันทึกการสอนแทน ' + r.saved + ' คาบแล้ว'); SUB.tab = 'doc'; return subReload(); })
+      .catch(function (err) { showToast(err.message, true); var b = document.getElementById('sub-save-btn'); if (b) b.disabled = false; });
+  }
+
+  // ===== แท็บ 3: เอกสารและแจ้งเตือน =====
+  var SUB_ORG = 'กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี โรงเรียนชุมแพศึกษา';
+  function subSaved() { return SUB.data.items.filter(function (x) { return x.sub; }); }
+  function subDoWho(it) {
+    var s = it.sub; if (!s) return '';
+    return s.status === 'assigned' ? s.name : (s.status === 'self' ? SUB_SPECIAL.__self : s.status === 'co' ? SUB_SPECIAL.__co : 'ไม่ต้องจัดสอนแทน');
+  }
+  function subMsg() {
+    var d = SUB.data, xs = subSaved().sort(function (a, b) { return a.period - b.period; });
+    var lines = ['📢 ' + SUB_ORG, 'การสอนแทน วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date), ''];
+    if (d.leaves.length) {
+      lines.push('ครูที่ลา:');
+      d.leaves.forEach(function (l) { var all = Number(l.period_from) <= 1 && Number(l.period_to) >= 10; lines.push('• ' + l.name + ' (' + l.leave_type + (all ? '' : ' คาบ ' + l.period_from + '–' + l.period_to) + ')'); });
+      lines.push('');
+    }
+    lines.push('มอบหมายสอนแทน:');
+    xs.forEach(function (x) { lines.push(subPLabel(x.period) + ' ' + [x.class_room, x.subject_code, subPlace(x.place)].filter(Boolean).join(' ') + '\n   แทน ' + x.name + ' → ' + subDoWho(x)); });
+    if (!xs.length) lines.push('(ยังไม่ได้บันทึกการจัดสอนแทน)');
+    lines.push('', 'ขอบคุณครูทุกท่านที่ช่วยดูแลนักเรียนครับ/ค่ะ 🙏');
+    return lines.join('\n');
+  }
+  function subDocHtml() {
+    var xs = subSaved(), msg = subMsg(), enc = encodeURIComponent(msg);
+    var people = {}; xs.forEach(function (x) { if (x.sub.status === 'assigned') people[x.sub.staff_id] = 1; });
+    var dis = xs.length ? '' : ' disabled';
+    return '<div class="sub-grid2"><div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">พิมพ์เอกสาร</h3>' +
+      (xs.length ? '<p style="font-size:13.5px;color:var(--text-light);">บันทึกการสอนแทนแล้ว ' + xs.length + ' คาบ ครูผู้สอนแทน ' + Object.keys(people).length + ' คน</p>' : '<div style="padding:10px 12px;background:#fff7e0;border-radius:8px;font-size:13.5px;">ยังไม่ได้บันทึกการจัดสอนแทนของวันนี้ ไปที่แท็บ "จัดสอนแทน" ก่อน</div>') +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;"><button class="btn btn-accent" onclick="subPrint(\'memo\')"' + dis + '>🖨️ บันทึกมอบหมายการสอนแทน (สรุปทั้งวัน)</button><button class="btn btn-outline" onclick="subPrint(\'slips\')"' + dis + '>🖨️ ใบแจ้งครูผู้สอนแทน (รายคน)</button></div>' +
+      '<p style="font-size:12.5px;color:var(--text-light);">จะเปิดหน้าต่างพิมพ์ — เลือก "บันทึกเป็น PDF" เพื่อเก็บเป็นไฟล์ได้ บันทึกมอบหมายมีรายชื่อครูที่ลา ตารางคาบสอนแทน ช่องลงชื่อรับทราบ และช่องลงนามผู้จัด รองผู้อำนวยการ และผู้อำนวยการ (แก้ชื่อผู้ลงนามได้ที่แท็บ "ตั้งค่าเกณฑ์")</p></div>' +
+      '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">แจ้งทาง LINE / Telegram</h3>' +
+      '<textarea class="form-control" id="sub-msg" style="min-height:230px;font-size:14px;">' + esc(msg) + '</textarea>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;"><button class="btn btn-outline" onclick="subCopyMsg()">คัดลอกข้อความ</button>' +
+      '<a class="btn" style="background:#06c755;color:#fff;" target="_blank" rel="noopener" href="https://line.me/R/share?text=' + enc + '">ส่งทาง LINE</a>' +
+      '<a class="btn" style="background:#229ed9;color:#fff;" target="_blank" rel="noopener" href="https://t.me/share/url?url=' + encodeURIComponent('https://sciencetechnology-cpss.github.io/scitech-website/') + '&text=' + enc + '">ส่งทาง Telegram</a></div>' +
+      '<p style="font-size:12.5px;color:var(--text-light);">ปุ่มส่งจะเปิดแอป LINE หรือ Telegram ให้เลือกกลุ่มครูแล้วกดส่ง ถ้าแก้ข้อความในกล่องด้านบน ให้ใช้ปุ่มคัดลอก</p></div></div>';
+  }
+  function subCopyMsg() {
+    var t = document.getElementById('sub-msg');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.value).then(function () { showToast('คัดลอกข้อความแล้ว'); }, function () { t.select(); showToast('เลือกข้อความแล้ว กด Ctrl+C เพื่อคัดลอก'); });
+    else { t.select(); showToast('เลือกข้อความแล้ว กด Ctrl+C เพื่อคัดลอก'); }
+  }
+  function subOpenPrint(title, bodyHtml) {
+    var w = window.open('', '_blank');
+    if (!w) { showToast('เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — กรุณาอนุญาต pop-up แล้วลองใหม่', true); return; }
+    w.document.write('<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
+      '<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">' +
+      '<style>@page{size:A4;margin:14mm}body{font-family:"Sarabun","TH Sarabun New",Tahoma,sans-serif;font-size:15px;color:#000;line-height:1.5;margin:0}' +
+      'h1{font-size:19px;text-align:center;margin:0}h2{font-size:16px;text-align:center;margin:2px 0 12px;font-weight:400}.org{text-align:center;font-weight:700;font-size:16px}' +
+      'table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #000;padding:5px 7px;vertical-align:top}th{background:#eee}.ct{text-align:center}small{color:#444}' +
+      '.memo{text-indent:2em;text-align:justify}.sig{display:flex;gap:10px;margin-top:34px;text-align:center}.sig>div{flex:1}' +
+      '.slips{display:grid;grid-template-columns:1fr 1fr;gap:10px}.slip{border:1px dashed #555;padding:10px;page-break-inside:avoid}.slip table{margin:6px 0}.slip .st{font-weight:700;text-align:center;margin:2px 0}' +
+      '.pg{page-break-after:always}.pg:last-child{page-break-after:auto}@media screen{body{padding:14mm;max-width:210mm;margin:auto}}</style></head><body>' + bodyHtml + '</body></html>');
+    w.document.close();
+    setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 700);
+  }
+  function subPrint(kind) {
+    var d = SUB.data, xs = subSaved().sort(function (a, b) { return a.period - b.period || a.name.localeCompare(b.name, 'th'); });
+    if (!xs.length) { showToast('ยังไม่ได้บันทึกการจัดสอนแทน', true); return; }
+    var sg = d.sign || {}, dots = '...................................';
+    var dateTxt = 'วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date);
+    if (kind === 'memo') {
+      var rows = xs.map(function (x, i) {
+        return '<tr><td class="ct">' + (i + 1) + '</td><td class="ct">' + x.period + '<br><small>' + esc(subPT(x.period)) + '</small></td><td>' + esc(x.name) + '</td><td>' + esc(x.subject_code) + (x.subject_name ? '<br><small>' + esc(x.subject_name) + '</small>' : '') +
+          '</td><td class="ct">' + esc(x.class_room) + '</td><td class="ct">' + esc(x.place) + '</td><td>' + esc(subDoWho(x)) + '</td><td></td></tr>';
+      }).join('');
+      var lv = d.leaves.map(function (l) { var all = Number(l.period_from) <= 1 && Number(l.period_to) >= 10; return esc(l.name) + ' (' + esc(l.leave_type) + (all ? ' ทั้งวัน' : ' คาบ ' + l.period_from + '–' + l.period_to) + ')'; }).join(', ');
+      subOpenPrint('สอนแทน-' + d.date, '<div class="pg"><div class="org">' + esc(SUB_ORG) + '</div><h1>บันทึกการมอบหมายการสอนแทน</h1><h2>' + esc(dateTxt) + '</h2>' +
+        '<p class="memo">ด้วยในวันดังกล่าว มีครูลาหรือไปปฏิบัติราชการ ' + d.leaves.length + ' ท่าน ได้แก่ ' + lv + ' เพื่อให้การจัดการเรียนการสอนเป็นไปอย่างต่อเนื่อง จึงขอมอบหมายให้ครูต่อไปนี้ปฏิบัติการสอนแทน และลงชื่อรับทราบ</p>' +
+        '<table><thead><tr><th style="width:5%">ที่</th><th style="width:10%">คาบ</th><th>ครูที่ลา</th><th style="width:15%">วิชา</th><th style="width:9%">ชั้น</th><th style="width:8%">ห้อง</th><th>ครูผู้สอนแทน</th><th style="width:14%">ลงชื่อรับทราบ</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="sig"><div>ลงชื่อ ' + dots + '<br>(' + esc(sg.maker || dots) + ')<br>' + esc(sg.makerPos || 'ผู้จัดการสอนแทน') + '</div>' +
+        '<div>ลงชื่อ ' + dots + '<br>(' + esc(sg.deputy || dots) + ')<br>' + esc(sg.deputyPos || 'รองผู้อำนวยการกลุ่มบริหารวิชาการ') + '</div>' +
+        '<div>ทราบ / อนุมัติ<br>ลงชื่อ ' + dots + '<br>(' + esc(sg.director || dots) + ')<br>' + esc(sg.directorPos || 'ผู้อำนวยการโรงเรียนชุมแพศึกษา') + '</div></div></div>');
+    } else {
+      var by = {}; xs.forEach(function (x) { if (x.sub.status === 'assigned') (by[x.sub.staff_id] = by[x.sub.staff_id] || []).push(x); });
+      var ids = Object.keys(by).sort(function (a, b) { return subName(a).localeCompare(subName(b), 'th'); });
+      if (!ids.length) { showToast('ไม่มีครูผู้สอนแทนให้พิมพ์', true); return; }
+      var slip = function (id) {
+        return '<div class="slip"><div class="org">' + esc(SUB_ORG) + '</div><div class="st">ใบแจ้งการสอนแทน</div><p style="margin:4px 0;">เรียน ' + esc(subName(id)) + '<br>ขอความอนุเคราะห์สอนแทนใน' + esc(dateTxt) + ' ดังนี้</p>' +
+          '<table><tr><th>คาบ</th><th>ชั้น</th><th>วิชา</th><th>ห้อง</th><th>แทนครู</th></tr>' + by[id].map(function (x) {
+            return '<tr><td class="ct">' + x.period + ' <small>' + esc(subPT(x.period)) + '</small></td><td class="ct">' + esc(x.class_room) + '</td><td>' + esc(x.subject_code) + '</td><td class="ct">' + esc(x.place) + '</td><td>' + esc(x.name) + '</td></tr>'; }).join('') + '</table>' +
+          '<div style="font-size:13px;">ลงชื่อผู้รับทราบ ................................ &nbsp; ลงชื่อผู้จัด ................................</div></div>';
+      };
+      var pages = ''; for (var i = 0; i < ids.length; i += 4) pages += '<div class="pg"><div class="slips">' + ids.slice(i, i + 4).map(slip).join('') + '</div></div>';
+      subOpenPrint('ใบแจ้งสอนแทน-' + d.date, pages);
+    }
+  }
+
+  // ===== แท็บ ประวัติและสถิติ =====
+  function subLoadHistory() {
+    if (!SUB.histTo) { SUB.histTo = localDateStr(); var f = new Date(); f.setDate(f.getDate() - 30); SUB.histFrom = localDateStr(f); }
+    gsRun('api_adminSubHistory', TOKEN, SUB.histFrom, SUB.histTo).then(function (h) {
+      SUB.hist = h;
+      var box = document.getElementById('sub-body'); if (!box || SUB.tab !== 'hist') return;
+      var mx = h.counts.length ? h.counts[0].count : 1;
+      var stat = h.counts.length ? '<div style="font-size:13.5px;">' + h.counts.slice(0, 25).map(function (c) {
+        return '<div style="display:flex;gap:8px;align-items:center;margin:4px 0;"><span style="width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(c.name) + '</span><div style="flex:1;background:#eef2f6;border-radius:6px;"><i style="display:block;height:12px;border-radius:6px;background:var(--primary);width:' + (c.count / mx * 100) + '%"></i></div><b style="width:28px;text-align:right;">' + c.count + '</b></div>'; }).join('') + '</div>' : '<div class="empty-state">ยังไม่มีข้อมูล</div>';
+      var asg = h.rows.filter(function (r) { return r.status === 'assigned'; }).length;
+      box.innerHTML = '<div class="detail-box" style="margin-bottom:14px;"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">' +
+        '<div class="form-group" style="margin:0;"><label>ตั้งแต่</label><input type="date" class="form-control" id="h-from" value="' + esc(SUB.histFrom) + '" onchange="subHistRange()"></div>' +
+        '<div class="form-group" style="margin:0;"><label>ถึง</label><input type="date" class="form-control" id="h-to" value="' + esc(SUB.histTo) + '" onchange="subHistRange()"></div>' +
+        '<span class="sub-pill">สอนแทน ' + asg + ' คาบ · ทั้งหมด ' + h.rows.length + ' รายการ</span><button class="btn btn-outline" onclick="subHistCsv()">ส่งออก CSV</button></div></div>' +
+        '<div class="sub-grid2"><div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">สถิติครูผู้สอนแทน</h3>' + stat + '</div>' +
+        '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">รายการสอนแทน</h3>' + (h.rows.length ? '<div class="sub-scroll" style="max-height:60vh;overflow-y:auto;"><table class="admin-table"><thead><tr><th>วันที่</th><th>คาบ</th><th>วิชา/ชั้น</th><th>ครูที่ลา</th><th>ผู้สอนแทน</th></tr></thead><tbody>' +
+          h.rows.map(function (r) { return '<tr><td>' + subThaiDate(r.date) + '</td><td>' + r.period + '</td><td>' + esc(r.label || '-') + '</td><td>' + esc(r.absent) + '</td><td>' + esc(subHistWho(r)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="empty-state">ไม่มีรายการในช่วงนี้</div>') + '</div></div>';
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function subHistWho(r) { return r.status === 'assigned' ? r.substitute : r.status === 'self' ? SUB_SPECIAL.__self : r.status === 'co' ? SUB_SPECIAL.__co : 'ไม่ต้องจัดสอนแทน'; }
+  function subHistRange() { var a = document.getElementById('h-from').value, b = document.getElementById('h-to').value; if (a && b && a <= b) { SUB.histFrom = a; SUB.histTo = b; subLoadHistory(); } }
+  function subHistCsv() {
+    var h = SUB.hist; if (!h) return;
+    var q = function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [['วันที่', 'คาบ', 'เวลา', 'วิชา/ชั้น', 'ห้อง', 'ครูที่ลา', 'ผู้สอนแทน'].join(',')];
+    h.rows.slice().sort(function (a, b) { return a.date.localeCompare(b.date) || a.period - b.period; }).forEach(function (r) {
+      lines.push([r.date, r.period, subPT(r.period), r.label, r.place, r.absent, subHistWho(r)].map(q).join(','));
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'สอนแทน-' + SUB.histFrom + '-ถึง-' + SUB.histTo + '.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  // ===== แท็บ ตั้งค่าเกณฑ์ =====
+  function subSetHtml() {
+    var d = SUB.data, isSuper = d.isSuper, sc = SUB.draftCfg || (SUB.draftCfg = JSON.parse(JSON.stringify(d.cfg))), sg = d.sign || {};
+    var dis = isSuper ? '' : ' disabled';
+    var colors = ['#e8590c', '#7048e8', '#1c7ed6', '#2b8a3e'];
+    var crit = sc.order.map(function (k, i) {
+      return '<div class="sub-crit" style="border-left-color:' + colors[i] + ';"><span class="sub-rank" style="background:' + colors[i] + ';">' + (i + 1) + '</span>' +
+        '<div style="flex:1;min-width:160px;"><b>' + SUB_CRIT_TXT[k][0] + '</b><div class="sub-muted">' + SUB_CRIT_TXT[k][1] + '</div></div>' +
+        '<label style="font-size:12px;">น้ำหนัก<input type="number" class="form-control" min="0" max="100" style="width:80px;" data-sw="' + k + '" value="' + esc(sc.w[k]) + '"' + dis + '></label>' +
+        '<button class="btn btn-sm btn-outline" onclick="subMove(' + i + ',-1)"' + (i && isSuper ? '' : ' disabled') + '>↑</button><button class="btn btn-sm btn-outline" onclick="subMove(' + i + ',1)"' + (i < 3 && isSuper ? '' : ' disabled') + '>↓</button>' +
+        '<label style="font-size:13px;"><input type="checkbox" data-son="' + k + '"' + (sc.on[k] ? ' checked' : '') + dis + '> ใช้</label></div>';
+    }).join('');
+    var ex = d.staff.map(function (s) { return '<label style="display:inline-block;margin:3px 12px 3px 0;font-size:13.5px;"><input type="checkbox" data-ex="' + esc(s.id) + '"' + (sc.exclude.indexOf(s.id) >= 0 ? ' checked' : '') + dis + '> ' + esc(s.name) + '</label>'; }).join('');
+    var sgIn = function (k, lab, ph) { return '<div class="form-group" style="margin:0;"><label>' + lab + '</label><input class="form-control" id="sg-' + k + '" value="' + esc(sg[k] || '') + '" placeholder="' + esc(ph || '') + '"' + dis + '></div>'; };
+    return (isSuper ? '' : '<div style="padding:10px 12px;background:#fff7e0;border-radius:8px;font-size:13.5px;margin-bottom:12px;">เฉพาะ Super Admin เท่านั้นที่แก้ไขการตั้งค่าได้</div>') +
+      '<div class="sub-grid2"><div class="detail-box"><h3 style="margin:0 0 6px;color:var(--primary-dark);">ลำดับเกณฑ์การเสนอครูสอนแทน</h3><p style="margin:0 0 10px;font-size:13px;color:var(--text-light);">ระบบให้คะแนนครูที่ว่างในคาบนั้นตามเกณฑ์ด้านล่าง เกณฑ์ลำดับบนมีน้ำหนักมากกว่า ปรับลำดับด้วยปุ่มลูกศร หรือแก้น้ำหนักเองได้</p>' + crit +
+      '<button class="btn btn-sm btn-outline" onclick="subAutoW()"' + dis + '>ตั้งน้ำหนักตามลำดับอัตโนมัติ (8·4·2·1)</button></div>' +
+      '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">ข้อจำกัด</h3><div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+      '<div class="form-group" style="margin:0;"><label>คาบสอน + สอนแทน ไม่เกิน (คาบ/วัน)</label><input type="number" class="form-control" id="sc-maxday" min="1" max="14" value="' + esc(sc.maxDay) + '"' + dis + '></div>' +
+      '<div class="form-group" style="margin:0;"><label>สอนแทนไม่เกิน (คาบ/วัน/คน)</label><input type="number" class="form-control" id="sc-maxsub" min="1" max="14" value="' + esc(sc.maxSubDay) + '"' + dis + '></div>' +
+      '<div class="form-group" style="margin:0;"><label>จำนวนแผนที่เสนอ</label><select class="form-control" id="sc-plans"' + dis + '>' + [1, 2, 3].map(function (n) { return '<option' + (n === sc.plans ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div></div>' +
+      '<div style="margin-top:12px;font-size:13px;color:var(--text-light);">ไม่นำมาจัดสอนแทน (เลือกรายบุคคล)</div><div style="margin-top:4px;">' + ex + '</div></div></div>' +
+      '<div class="detail-box" style="margin-top:14px;"><h3 style="margin:0 0 8px;color:var(--primary-dark);">ผู้ลงนามในเอกสาร</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">' +
+      sgIn('maker', 'ผู้จัดการสอนแทน (ชื่อ)') + sgIn('makerPos', 'ตำแหน่ง', 'ผู้จัดการสอนแทน') + sgIn('deputy', 'รองผู้อำนวยการ (ชื่อ)') + sgIn('deputyPos', 'ตำแหน่ง', 'รองผู้อำนวยการกลุ่มบริหารวิชาการ') + sgIn('director', 'ผู้อำนวยการ (ชื่อ)') + sgIn('directorPos', 'ตำแหน่ง', 'ผู้อำนวยการโรงเรียนชุมแพศึกษา') + '</div>' +
+      (isSuper ? '<div style="margin-top:12px;"><button class="btn btn-accent" id="sc-save" onclick="subSaveSettings()">บันทึกการตั้งค่า</button></div>' : '') + '</div>' +
+      '<div id="sub-times" style="margin-top:14px;"></div>' + (setTimeout(subRenderTimes, 0) && '');
+  }
+  var SUB_CRIT_TXT = {
+    similar: ['วิชาใกล้เคียง', 'สอนวิชาเดียวกัน วิชาในกลุ่มเดียวกัน หรือสอนชั้นนี้อยู่แล้ว'],
+    fewDay: ['วันนั้นสอนน้อย', 'วันนั้นมีคาบสอนรวมคาบสอนแทนน้อย'],
+    fewSub: ['สอนแทนมาแล้วน้อย', 'จำนวนครั้งที่เคยสอนแทนสะสมน้อย เพื่อความเป็นธรรม'],
+    near: ['อยู่ใกล้คาบสอนเดิม', 'ครูมีคาบสอนติดกับคาบที่ต้องแทน (ไม่ต้องรอนาน)']
+  };
+  function subReadDraft() {
+    var sc = SUB.draftCfg;
+    document.querySelectorAll('[data-sw]').forEach(function (x) { sc.w[x.getAttribute('data-sw')] = Number(x.value) || 0; });
+    document.querySelectorAll('[data-son]').forEach(function (x) { sc.on[x.getAttribute('data-son')] = x.checked; });
+    sc.maxDay = Number(document.getElementById('sc-maxday').value) || 7; sc.maxSubDay = Number(document.getElementById('sc-maxsub').value) || 2; sc.plans = Number(document.getElementById('sc-plans').value) || 3;
+    sc.exclude = Array.prototype.map.call(document.querySelectorAll('[data-ex]:checked'), function (x) { return x.getAttribute('data-ex'); });
+    SUB.draftSign = {}; ['maker', 'makerPos', 'deputy', 'deputyPos', 'director', 'directorPos'].forEach(function (k) { SUB.draftSign[k] = document.getElementById('sg-' + k).value; });
+    SUB.data.sign = SUB.draftSign;
+  }
+  function subMove(i, dir) { subReadDraft(); var o = SUB.draftCfg.order, j = i + dir; var t = o[i]; o[i] = o[j]; o[j] = t; subRender(); }
+  function subAutoW() { subReadDraft(); SUB.draftCfg.order.forEach(function (k, i) { SUB.draftCfg.w[k] = [8, 4, 2, 1][i]; }); subRender(); }
+  function subSaveSettings() {
+    subReadDraft();
+    var btn = document.getElementById('sc-save'); btn.disabled = true;
+    gsRun('api_adminSubSaveSettings', TOKEN, JSON.stringify(SUB.draftCfg), JSON.stringify(SUB.draftSign))
+      .then(function () { showToast('บันทึกการตั้งค่าแล้ว'); return subReload(); })
+      .catch(function (err) { showToast(err.message, true); var b = document.getElementById('sc-save'); if (b) b.disabled = false; });
+  }
 
   function subRenderTimes() {
+    if (!document.getElementById('sub-times')) return;
     var d = SUB.data, isSuper = CURRENT_ROLE === 'super_admin';
     var rows = '';
     for (var i = 1; i <= 10; i++) {
@@ -823,8 +1159,6 @@
       (isSuper ? '<div style="margin-top:10px;"><button class="btn btn-accent" id="pt-save-btn" onclick="subSaveTimes()">บันทึกเวลาคาบ</button> ' +
         '<span style="font-size:12.5px;color:var(--text-light);">เว้นว่างคาบที่ไม่ใช้ได้ · แก้เวลาแล้วใช้กับทุกวัน/ทุกภาคเรียน</span></div>' : '') + '</details>';
   }
-  function subToMin(v) { var p = v.split(':'); return Number(p[0]) * 60 + Number(p[1]); }
-  function subFromMin(m) { var h = Math.floor(m / 60), mm = m % 60; return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm; }
   function subGenTimes() {
     var st = document.getElementById('pt-gen-start').value; if (!st) { showToast('กรุณาระบุเวลาเริ่มคาบ 1', true); return; }
     var len = Number(document.getElementById('pt-gen-len').value) || 50, brk = Number(document.getElementById('pt-gen-brk').value) || 0, brkLen = Number(document.getElementById('pt-gen-brklen').value) || 0;
@@ -846,146 +1180,7 @@
       .then(function () { var b = document.getElementById('pt-save-btn'); if (b) b.disabled = false; });
   }
 
-  function subSlotHtml(it) {
-    var l1 = [it.subject_code, it.subject_name].filter(Boolean).join(' ');
-    var l2 = it.class_room || '';
-    var l3 = it.place ? 'ห้อง ' + it.place : '';
-    var other = it.label || '';
-    var html = '';
-    if (l1) html += '<div>' + esc(l1) + '</div>';
-    if (l2) html += '<div>' + esc(l2) + '</div>';
-    if (l3) html += '<div style="font-size:12px;color:var(--text-light);">' + esc(l3) + '</div>';
-    if (other) html += '<div style="font-size:12.5px;">' + esc(other) + '</div>';
-    return html || '-';
-  }
-  function subSlotText(it) { return [it.subject_code, it.class_room, it.place ? 'ห้อง ' + it.place : '', it.label].filter(Boolean).join(' '); }
 
-  function subRenderLeaveForm() {
-    var d = SUB.data;
-    var periodOpts = function (sel) { var h = ''; for (var i = 1; i <= 10; i++) h += '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + subPLabel(i) + '</option>'; return h; };
-    document.getElementById('sub-leave-form').innerHTML = '<div class="detail-box" style="margin-bottom:16px;">' +
-      '<h3 style="margin:0 0 10px;color:var(--primary-dark);">บันทึกการลา / ไปราชการ</h3>' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">' +
-      '<div class="form-group" style="margin:0;min-width:220px;"><label>ครู</label><select class="form-control" id="lv-staff">' +
-      d.staff.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="form-group" style="margin:0;"><label>ประเภท</label><select class="form-control" id="lv-type">' +
-      SUB_LEAVE_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></div>' +
-      '<div class="form-group" style="margin:0;"><label>ตั้งแต่วันที่</label><input type="date" class="form-control" id="lv-from" value="' + SUB.date + '"></div>' +
-      '<div class="form-group" style="margin:0;"><label>ถึงวันที่</label><input type="date" class="form-control" id="lv-to" value="' + SUB.date + '"></div>' +
-      '<div class="form-group" style="margin:0;"><label>คาบเริ่ม</label><select class="form-control" id="lv-pf">' + periodOpts(1) + '</select></div>' +
-      '<div class="form-group" style="margin:0;"><label>คาบสุดท้าย</label><select class="form-control" id="lv-pt">' + periodOpts(10) + '</select></div>' +
-      '<div class="form-group" style="margin:0;flex:1;min-width:160px;"><label>เหตุผล/หมายเหตุ</label><input class="form-control" id="lv-reason"></div>' +
-      '<button class="btn btn-accent" id="lv-btn" onclick="subAddLeave()">+ บันทึกการลา</button></div>' +
-      '<div style="font-size:12.5px;color:var(--text-light);margin-top:6px;">ลาทั้งวันให้คงคาบ 1–10 · ข้อมูลการลาเห็นเฉพาะผู้ดูแลระบบ ไม่แสดงในหน้าเว็บสาธารณะ</div>' +
-      (d.leaves.length ? '<div style="margin-top:12px;"><b>รายการลา/ไปราชการของวันนี้ที่เลือก</b><div class="sub-scroll"><table class="admin-table" style="margin-top:6px;"><thead><tr><th>ครู</th><th>ประเภท</th><th>ช่วงวันที่</th><th>คาบ</th><th>เหตุผล</th><th></th></tr></thead><tbody>' +
-        d.leaves.map(function (l) {
-          return '<tr><td>' + esc(l.name) + '</td><td>' + esc(l.leave_type) + '</td><td>' + subThaiDate(l.date_from) + (l.date_to !== l.date_from ? ' – ' + subThaiDate(l.date_to) : '') +
-            '</td><td>' + l.period_from + '–' + l.period_to + '</td><td>' + esc(l.reason || '') + '</td><td><button class="btn btn-sm btn-danger" onclick="subDeleteLeave(\'' + esc(l.id) + '\')">ลบ</button></td></tr>';
-        }).join('') + '</tbody></table></div></div>' : '') + '</div>';
-  }
-  function subAddLeave() {
-    var btn = document.getElementById('lv-btn'); btn.disabled = true;
-    gsRun('api_adminSubAddLeave', TOKEN, document.getElementById('lv-staff').value, document.getElementById('lv-from').value, document.getElementById('lv-to').value,
-      document.getElementById('lv-type').value, document.getElementById('lv-pf').value, document.getElementById('lv-pt').value, document.getElementById('lv-reason').value)
-      .then(function () { showToast('บันทึกการลาแล้ว'); return subReload(); })
-      .catch(function (err) { showToast(err.message, true); })
-      .then(function () { var b = document.getElementById('lv-btn'); if (b) b.disabled = false; });
-  }
-  function subDeleteLeave(id) {
-    if (!confirm('ลบรายการลานี้ (และการจัดสอนแทนที่เกี่ยวข้องทั้งหมด)?')) return;
-    gsRun('api_adminSubDeleteLeave', TOKEN, id).then(function () { showToast('ลบแล้ว'); SUB.history = null; return subReload(); })
-      .catch(function (err) { showToast(err.message, true); });
-  }
-
-  function subRenderPlan() {
-    var d = SUB.data, box = document.getElementById('sub-plan');
-    var items = d.items;
-    var pending = items.filter(function (x) { return !x.sub; }).length;
-    var html = '<div class="detail-box" style="margin-bottom:16px;"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">' +
-      '<h3 style="margin:0;color:var(--primary-dark);">คาบที่ต้องจัดสอนแทน (' + items.length + ' คาบ · ยังไม่จัด ' + pending + ')</h3><div>' +
-      (pending ? '<button class="btn btn-outline" id="sub-auto-btn" onclick="subAutoAll()">⚡ เลือกอันดับ 1 ให้ทุกคาบที่ยังไม่จัด</button> ' : '') +
-      (items.length ? '<button class="btn btn-outline" onclick="subCopySummary()">📋 คัดลอกสรุป</button>' : '') + '</div></div>';
-    if (d.noTimetable.length) {
-      html += '<div style="margin-top:10px;padding:10px 12px;background:#fff7e0;border-radius:8px;font-size:13.5px;">⚠️ ไม่พบข้อมูลตารางสอนในภาคเรียนนี้ของ: <b>' + d.noTimetable.map(function (x) { return esc(x.name); }).join(', ') + '</b> (ระบบไม่ทราบว่ามีคาบสอนหรือไม่)</div>';
-    }
-    if (!items.length) {
-      html += '<div class="empty-state" style="margin-top:10px;">' + (d.leaves.length ? 'ผู้ลาในวันนี้ไม่มีคาบสอนในช่วงที่ลา' : (d.dow > 5 ? 'วันหยุดสุดสัปดาห์' : 'ยังไม่มีผู้ลาในวันนี้ — บันทึกการลาด้านบน ระบบจะเสนอรายชื่อครูสอนแทนให้เลือก')) + '</div>';
-    } else {
-      html += '<div class="sub-list">';
-      items.forEach(function (it, i) {
-        var who = '';
-        if (it.sub) {
-          who = (it.sub.status === 'none' ? '<span class="badge">ไม่ต้องจัดสอนแทน</span>' : '<b style="color:#1b7a3a;">✔ ' + esc(it.sub.name) + '</b>') +
-            (it.sub.note ? ' <span style="color:var(--text-light);font-size:12.5px;">(' + esc(it.sub.note) + ')</span>' : '') +
-            ' <button class="btn btn-sm btn-outline" onclick="subClear(\'' + esc(it.sub.id) + '\')">เปลี่ยน/ยกเลิก</button>';
-        } else if (!it.candidates.length) {
-          who = '<span style="color:#b3261e;">ไม่มีครูว่างในคาบนี้</span> <button class="btn btn-sm btn-outline" onclick="subAssign(' + i + ',\'NONE\')">ไม่ต้องจัด</button>';
-        } else {
-          who = '<select class="form-control sub-sel" id="sub-sel-' + i + '">' +
-            it.candidates.map(function (c, k) {
-              return '<option value="' + esc(c.staff_id) + '">' + (k === 0 ? '⭐ ' : '') + esc(c.name) + ' — สอนแทนสะสม ' + c.subCount + ' คาบ' + (c.todaySub ? ' · วันนี้สอนแทนแล้ว ' + c.todaySub : '') + ' · วันนี้สอน ' + c.dayLoad + ' คาบ' + (c.near ? ' · มีสอนคาบติดกัน' : '') + '</option>';
-            }).join('') + '</select> <button class="btn btn-sm btn-accent" onclick="subAssignSel(' + i + ')">บันทึก</button> ' +
-            '<button class="btn btn-sm btn-outline" onclick="subAssign(' + i + ',\'NONE\')">ไม่ต้องจัด</button>';
-        }
-        html += '<div class="sub-item">' +
-          '<div class="sub-col-period"><b>คาบ ' + it.period + '</b>' + (subPT(it.period) ? '<div class="sub-muted">' + subPT(it.period) + '</div>' : '') + '</div>' +
-          '<div class="sub-col-teacher">' + esc(it.name) + '<div class="sub-muted">' + esc(it.leave_type || '') + '</div></div>' +
-          '<div class="sub-col-slot">' + subSlotHtml(it) + '</div>' +
-          '<div class="sub-col-act">' + who + '</div></div>';
-      });
-      html += '</div><div style="font-size:12.5px;color:var(--text-light);margin-top:8px;">รายชื่อเรียงใหม่ทุกครั้งที่บันทึก โดยเอาครูที่สอนแทนสะสมน้อยที่สุด (รวมที่จัดไปแล้วในวันนี้) ขึ้นก่อนเพื่อกระจายภาระ และกรองเฉพาะครูที่ว่างตามตารางสอน ไม่ลา/ไปราชการ และยังไม่ได้รับสอนแทนคาบเดียวกัน</div>';
-    }
-    box.innerHTML = html + '</div>';
-  }
-
-  function subAssignSel(i) { subAssign(i, document.getElementById('sub-sel-' + i).value); }
-  function subAssign(i, staffId) {
-    var it = SUB.data.items[i];
-    return gsRun('api_adminSubAssign', TOKEN, it.leave_id, SUB.date, SUB.term, it.period, staffId, '')
-      .then(function () { showToast('บันทึกแล้ว'); SUB.history = null; return subReload(); })
-      .catch(function (err) { showToast(err.message, true); return subReload(); });
-  }
-  function subClear(id) {
-    gsRun('api_adminSubClear', TOKEN, id).then(function () { SUB.history = null; return subReload(); })
-      .catch(function (err) { showToast(err.message, true); });
-  }
-  function subAutoAll() {
-    if (!confirm('ให้ระบบเลือกครูอันดับ 1 ให้ทุกคาบที่ยังไม่จัด? (แก้ไขภายหลังได้)')) return;
-    var btn = document.getElementById('sub-auto-btn'); if (btn) { btn.disabled = true; btn.textContent = 'กำลังจัด...'; }
-    var guard = 0, done = 0;
-    function step() {
-      var d = SUB.data;
-      var idx = -1;
-      for (var k = 0; k < d.items.length; k++) { if (!d.items[k].sub && d.items[k].candidates.length) { idx = k; break; } }
-      if (idx < 0 || guard++ > 60) { showToast('จัดอัตโนมัติ ' + done + ' คาบ'); SUB.history = null; return subReload(); }
-      var it = d.items[idx];
-      return gsRun('api_adminSubAssign', TOKEN, it.leave_id, SUB.date, SUB.term, it.period, it.candidates[0].staff_id, 'จัดอัตโนมัติ')
-        .then(function () { done++; return subReload(); }).then(step);
-    }
-    step().catch(function (err) { showToast(err.message, true); subReload(); });
-  }
-  function subCopySummary() {
-    var d = SUB.data, lines = ['สรุปการจัดสอนแทน วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date)];
-    d.items.forEach(function (it) {
-      lines.push(subPLabel(it.period) + ' ' + it.name + (subSlotText(it) ? ' (' + subSlotText(it) + ')' : '') + ' → ' + (it.sub ? (it.sub.status === 'none' ? 'ไม่ต้องจัดสอนแทน' : it.sub.name) : 'ยังไม่จัด'));
-    });
-    var text = lines.join('\n');
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { showToast('คัดลอกแล้ว'); }, function () { prompt('คัดลอกข้อความ', text); });
-    else prompt('คัดลอกข้อความ', text);
-  }
-
-  function subLoadHistory() {
-    var to = localDateStr(), fromD = new Date(); fromD.setDate(fromD.getDate() - 30);
-    SUB.history = { from: localDateStr(fromD), to: to };
-    gsRun('api_adminSubHistory', TOKEN, SUB.history.from, SUB.history.to).then(function (h) {
-      var box = document.getElementById('sub-history'); if (!box) return;
-      box.innerHTML = '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">ประวัติการสอนแทน 30 วันล่าสุด</h3>' +
-        (h.counts.length ? '<div style="margin-bottom:10px;font-size:13.5px;">' + h.counts.map(function (c) { return '<span class="badge" style="margin-right:6px;">' + esc(c.name) + ' · ' + c.count + ' คาบ</span>'; }).join('') + '</div>' : '') +
-        (h.rows.length ? '<div class="sub-scroll"><table class="admin-table"><thead><tr><th>วันที่</th><th>คาบ</th><th>ครูผู้ลา</th><th>วิชา/ห้อง</th><th>ครูสอนแทน</th></tr></thead><tbody>' +
-          h.rows.map(function (r) { return '<tr><td>' + subThaiDate(r.date) + '</td><td>' + subPLabel(r.period) + '</td><td>' + esc(r.absent) + '</td><td>' + esc(r.label || '-') + '</td><td>' + (r.status === 'none' ? 'ไม่ต้องจัด' : esc(r.substitute)) + '</td></tr>'; }).join('') + '</tbody></table></div>'
-          : '<div class="empty-state">ยังไม่มีประวัติ</div>') + '</div>';
-    }).catch(function (err) { showToast(err.message, true); });
-  }
   // ==SUB_END==
 
   // ==TT_START==

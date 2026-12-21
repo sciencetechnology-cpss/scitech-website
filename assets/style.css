@@ -368,3 +368,19 @@
     .sub-col-act .btn { flex: 1 1 auto; min-height: 44px; }
     .sub-col-act .sub-sel { min-height: 44px; font-size: 15px; }
   }
+
+/* ===== จัดสอนแทน (รูปแบบแท็บ + แผน A/B/C) ===== */
+.sub-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; border-bottom: 2px solid #e3e8ee; }
+.sub-tabs button { border: 0; background: transparent; padding: 10px 14px; font: inherit; font-weight: 600; color: var(--text-light); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; min-height: 44px; }
+.sub-tabs button.on { color: var(--primary-dark); border-bottom-color: var(--primary); }
+.sub-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; background: #eef2f6; color: #44505c; white-space: nowrap; }
+.sub-pill.ok { background: #e3f6e8; color: #1b7a3a; }
+.sub-pill.warn { background: #fff1d6; color: #9a6200; }
+.sub-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.sub-pcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.sub-pcard { text-align: left; border: 2px solid #dde3ea; border-radius: 12px; background: #fff; padding: 12px 14px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 4px; }
+.sub-pcard.on { border-color: var(--primary); background: #f1f8ff; box-shadow: 0 2px 10px rgba(30,100,200,.12); }
+.sub-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.sub-crit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px solid #e3e8ee; border-left: 5px solid #999; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; background: #fff; }
+.sub-rank { width: 28px; height: 28px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.sub-item.clash { background: #fff0ee; }
