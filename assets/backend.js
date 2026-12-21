@@ -326,7 +326,7 @@ API.api_login = async function (username, password, remember, deviceName, revoke
   needSb();
   var u = String(username || '').trim().toLowerCase();
   STORE_MODE = remember ? 'local' : 'session';
-  var r = await sb.auth.signInWithPassword({ email: u + '@' + LOGIN_DOMAIN, password: String(password || '') });
+  var r = await sb.auth.signInWithPassword({ email: (u.indexOf('@') > -1 ? u : u + '@' + LOGIN_DOMAIN), password: String(password || '') });
   if (r.error) {
     var m = r.error.message || '';
     if (/invalid login/i.test(m)) return { success: false, message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' };
