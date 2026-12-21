@@ -303,7 +303,7 @@ var TABLE = { News: 'sci_news', Staff: 'sci_staff', Curriculum: 'sci_curriculum'
   Documents: 'sci_documents', ExamBank: 'sci_exam_bank', Gallery: 'sci_gallery' };
 var COLS = {
   News: 'title,content,image_url,category,published_date,author,status,created_at',
-  Staff: 'prefix,full_name,position,role_in_group,photo_url,email,phone,order_no,status,education,edu_bachelor,edu_master,edu_doctorate,attachment_folder_id',
+  Staff: 'prefix,full_name,position,role_in_group,photo_url,email,phone,order_no,status,education,edu_field,attachment_folder_id',
   Curriculum: 'level,subject_name,code,description,teacher,file_url,order_no,status',
   Gallery: 'album_name,event_date,cover_url,photo_count,photos_json,external_link,folder_id,status,synced_at',
   CalendarEvents: 'event_name,event_date,start_time,end_time,location,description,created_at',
@@ -679,8 +679,8 @@ function subValidDate_(d) {
   return d;
 }
 async function subStaffList() {
-  var rows = await fetchAll(function () { return sb.from('sci_staff').select('id,prefix,full_name,status,edu_bachelor,edu_master,edu_doctorate').neq('status', 'inactive').order('seq'); });
-  return rows.map(function (s) { return { id: String(s.id), name: (s.prefix || '') + s.full_name, edu: { bachelor: s.edu_bachelor || '', master: s.edu_master || '', doctorate: s.edu_doctorate || '' } }; });
+  var rows = await fetchAll(function () { return sb.from('sci_staff').select('id,prefix,full_name,status,edu_field').neq('status', 'inactive').order('seq'); });
+  return rows.map(function (s) { return { id: String(s.id), name: (s.prefix || '') + s.full_name, edu: s.edu_field || '' }; });
 }
 async function subPeriodTimes() { return API.api_getPeriodTimes(); }
 API.api_adminSubSavePeriodTimes = async function (t, timesJson) {
@@ -796,7 +796,7 @@ API.api_adminSubHistory = async function (t, fromDate, toDate) {
 // ================= จัดสอนแทน: เครื่องมือเสนอแผน (แบบ EasyTeach — 3 แผน ให้คะแนนตามเกณฑ์) =================
 var SUB_CRIT = {
   similar: ['วิชาใกล้เคียง', 'สอนวิชาเดียวกัน วิชาในกลุ่มเดียวกัน หรือสอนชั้นนี้อยู่แล้ว'],
-  major:   ['วุฒิตรงสาขา', 'วุฒิ ป.ตรี/โท/เอก ตรงกับสาขาของวิชาที่ต้องสอนแทน (ฟิสิกส์ เคมี ชีววิทยา คอมพิวเตอร์ วิทยาศาสตร์ทั่วไป)'],
+  major:   ['วุฒิตรงสาขา', 'สาขาวิชาของครูตรงกับสาขาของวิชาที่ต้องสอนแทน (ฟิสิกส์ เคมี ชีววิทยา คอมพิวเตอร์ วิทยาศาสตร์ทั่วไป)'],
   fewDay:  ['วันนั้นสอนน้อย', 'วันนั้นมีคาบสอนรวมคาบสอนแทนน้อย'],
   fewSub:  ['สอนแทนมาแล้วน้อย', 'จำนวนครั้งที่เคยสอนแทนสะสมน้อย เพื่อความเป็นธรรม'],
   near:    ['อยู่ใกล้คาบสอนเดิม', 'ครูมีคาบสอนติดกับคาบที่ต้องแทน (ไม่ต้องรอนาน)']
@@ -833,7 +833,7 @@ function subFieldOf_(name, code) {
 // 1 = ตรงสาขา, 0.7 = วุฒิเฉพาะสาขาสอนวิชาวิทยาศาสตร์ทั่วไป, 0.5 = วุฒิวิทยาศาสตร์ทั่วไปสอนวิชาเฉพาะสาขา, 0 = ไม่ตรง
 function subMajorScore_(edu, field) {
   if (!edu || !field) return 0;
-  var have = [edu.bachelor, edu.master, edu.doctorate].filter(Boolean);
+  var have = edu ? [edu] : [];
   if (!have.length) return 0;
   if (have.indexOf(field) >= 0) return 1;
   if (field === 'วิทยาศาสตร์ทั่วไป') return have.some(function (f) { return f !== 'คอมพิวเตอร์'; }) ? 0.7 : 0;
