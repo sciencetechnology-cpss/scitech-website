@@ -303,7 +303,7 @@ var TABLE = { News: 'sci_news', Staff: 'sci_staff', Curriculum: 'sci_curriculum'
   Documents: 'sci_documents', ExamBank: 'sci_exam_bank', Gallery: 'sci_gallery' };
 var COLS = {
   News: 'title,content,image_url,category,published_date,author,status,created_at',
-  Staff: 'prefix,full_name,position,role_in_group,photo_url,email,phone,order_no,status,education,edu_bachelor,edu_master,edu_doctorate,edu_bachelor_name,edu_master_name,edu_doctorate_name,attachment_folder_id',
+  Staff: 'prefix,full_name,position,role_in_group,photo_url,email,phone,order_no,status,education,edu_bachelor,edu_master,edu_doctorate,attachment_folder_id',
   Curriculum: 'level,subject_name,code,description,teacher,file_url,order_no,status',
   Gallery: 'album_name,event_date,cover_url,photo_count,photos_json,external_link,folder_id,status,synced_at',
   CalendarEvents: 'event_name,event_date,start_time,end_time,location,description,created_at',
