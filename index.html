@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img id="site-logo" class="logo" style="display:none;" alt="โลโก้">
+        <div>
+          <div class="brand-title" id="site-title">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี</div>
+          <div class="brand-sub" id="site-subtitle">โรงเรียนชุมแพศึกษา</div>
+        </div>
+      </div>
+      <button class="nav-toggle" onclick="document.getElementById('main-nav').classList.toggle('open')">☰</button>
+      <nav class="main-nav" id="main-nav">
+        <a href="#" data-page="home" class="nav-link">หน้าแรก</a>
+        <a href="#" data-page="news" class="nav-link">ข่าวประชาสัมพันธ์</a>
+        <a href="#" data-page="staff" class="nav-link">บุคลากร</a>
+        <a href="#" data-page="curriculum" class="nav-link">หลักสูตร</a>
+        <a href="#" data-page="studentworks" class="nav-link">ผลงานนักเรียน</a>
+        <a href="#" data-page="gallery" class="nav-link">แกลเลอรี่</a>
+        <a href="#" data-page="calendar" class="nav-link">ปฏิทินกิจกรรม</a>
+        <a href="#" data-page="documents" class="nav-link">เอกสารดาวน์โหลด</a>
+        <a href="#" data-page="exambank" class="nav-link">คลังข้อสอบ</a>
+        <a href="#" data-page="contact" class="nav-link">ติดต่อเรา</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app-content"><div class="loading-box">กำลังโหลดข้อมูล...</div></main>
+
+  <div class="album-viewer" id="album-viewer">
+    <button class="av-close" onclick="closeAlbumViewer()">&times;</button>
+    <div class="av-counter" id="av-counter"></div>
+    <button class="av-nav av-prev" onclick="albumPrev()">&#10094;</button>
+    <img class="av-image" id="av-image" src="">
+    <button class="av-nav av-next" onclick="albumNext()">&#10095;</button>
+    <div class="av-caption" id="av-caption"></div>
+  </div>
+
+  <div class="modal-overlay" id="modal-overlay">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+
+  <footer class="site-footer">
+    <div id="footer-content"></div>
+    <div class="footer-bottom">&copy; <span id="footer-year"></span> กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี โรงเรียนชุมแพศึกษา
+      &nbsp;·&nbsp;<a href="admin.html" target="_top" style="color:rgba(255,255,255,0.35);font-size:11px;">แอดมิน</a>
+    </div>
+  </footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/config.js"></script>
+<script src="assets/backend.js"></script>
+<script>
+  var CONFIG = {};
+  document.getElementById('footer-year').textContent = new Date().getFullYear() + 543;
+
+  // ปรับโทนสีหลักของเว็บไซต์ตามค่าที่ตั้งไว้ในหน้าแอดมิน (ถ้าไม่ได้ตั้งจะใช้สีเริ่มต้นของธีม)
+  function darkenColor(hex, percent) {
+    hex = String(hex || '').replace('#', '');
+    if (hex.length === 3) hex = hex.split('').map(function (c) { return c + c; }).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) return '#08415f';
+    var num = parseInt(hex, 16);
+    var r = Math.max(0, (num >> 16) - Math.round(255 * percent));
+    var g = Math.max(0, ((num >> 8) & 0x00FF) - Math.round(255 * percent));
+    var b = Math.max(0, (num & 0x0000FF) - Math.round(255 * percent));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+
+  // ---------- โหลด Config เว็บไซต์ ----------
+  google.script.run.withSuccessHandler(function (config) {
+    CONFIG = config || {};
+    if (config.site_name) document.getElementById('site-title').textContent = config.site_name;
+    if (config.school_name) document.getElementById('site-subtitle').textContent = config.school_name;
+    if (config.logo_url) {
+      var logo = document.getElementById('site-logo');
+      logo.src = config.logo_url; logo.style.display = 'block';
+    }
+    if (config.primary_color) {
+      document.documentElement.style.setProperty('--primary', config.primary_color);
+      document.documentElement.style.setProperty('--primary-dark', darkenColor(config.primary_color, 0.15));
+    }
+    renderFooter();
+  }).api_getSiteConfig();
+
+  function renderFooter() {
+    document.getElementById('footer-content').innerHTML =
+      '<div><h4>' + esc(CONFIG.site_name || 'กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี') + '</h4>' +
+      '<div>' + esc(CONFIG.school_name || 'โรงเรียนชุมแพศึกษา') + '</div>' +
+      '<div>' + esc(CONFIG.site_description || '') + '</div></div>' +
+      '<div><h4>ติดต่อ</h4>' +
+      (CONFIG.address ? '<div>' + esc(CONFIG.address) + '</div>' : '') +
+      (CONFIG.phone ? '<div>โทร: ' + esc(CONFIG.phone) + '</div>' : '') +
+      (CONFIG.email ? '<div>อีเมล: ' + esc(CONFIG.email) + '</div>' : '') + '</div>' +
+      '<div><h4>ช่องทางออนไลน์</h4>' +
+      (CONFIG.facebook_url ? '<div><a href="' + esc(CONFIG.facebook_url) + '" target="_blank" style="color:#fff;text-decoration:underline;">Facebook</a></div>' : '') +
+      (CONFIG.line_id ? '<div>LINE: ' + esc(CONFIG.line_id) + '</div>' : '') + '</div>';
+  }
+
+  // ---------- Router ----------
+  var routes = {
+    home: renderHome, news: renderNewsList, newsDetail: renderNewsDetail,
+    staff: renderStaff, staffDetail: renderStaffDetail, curriculum: renderCurriculum, studentworks: renderStudentWorks,
+    gallery: renderGallery, calendar: renderCalendar, documents: renderDocuments,
+    exambank: renderExamBank, contact: renderContact
+  };
+
+  document.querySelectorAll('.nav-link').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      navigate(link.dataset.page);
+      document.getElementById('main-nav').classList.remove('open');
+    });
+  });
+
+  function navigate(page, param) {
+    document.querySelectorAll('.nav-link').forEach(function (l) {
+      l.classList.toggle('active', l.dataset.page === page);
+    });
+    document.getElementById('app-content').innerHTML = '<div class="loading-box">กำลังโหลดข้อมูล...</div>';
+    window.scrollTo(0, 0);
+    (routes[page] || renderHome)(param);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // แปลงข้อความให้ลิงก์แสดงผลเป็นลิงก์คลิกได้ รองรับ 2 รูปแบบ:
+  // 1) วาง URL ตรงๆ เช่น https://example.com -> แปลงเป็นลิงก์ให้อัตโนมัติ
+  // 2) กำหนดข้อความลิงก์เอง ด้วยรูปแบบ [ข้อความที่จะแสดง](URL) แบบเดียวกับ Markdown
+  // จะ escape HTML ให้ก่อนเสมอเพื่อความปลอดภัย (ป้องกันการแทรกโค้ดอันตราย) แล้วค่อยแปลงเป็นลิงก์
+  function linkify(text) {
+    var escaped = esc(text);
+    var pattern = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]+)/g;
+    return escaped.replace(pattern, function (match, mdLabel, mdUrl, bareUrl) {
+      if (mdUrl) {
+        return '<a href="' + mdUrl + '" target="_blank" rel="noopener">' + mdLabel + '</a>';
+      }
+      // ตัดเครื่องหมายวรรคตอนท้ายประโยคที่อาจติดมากับ URL ออก เช่น . , ) ! ?
+      var trailing = '';
+      var url = bareUrl;
+      var m = url.match(/[.,)!?]+$/);
+      if (m) { trailing = m[0]; url = url.slice(0, -trailing.length); }
+      return '<a href="' + url + '" target="_blank" rel="noopener">' + url + '</a>' + trailing;
+    });
+  }
+  function thaiDate(dateStr) {
+    if (!dateStr) return '';
+    var months = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+    var d = new Date(dateStr);
+    if (isNaN(d)) return dateStr;
+    return d.getDate() + ' ' + months[d.getMonth()] + ' ' + (d.getFullYear() + 543);
+  }
+  function set(html) { document.getElementById('app-content').innerHTML = html; }
+
+  // ---------- หน้าแรก ----------
+  function renderHome() {
+    set('<div class="hero"><h1>' + esc(CONFIG.site_name || 'กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี') +
+      '</h1><p>' + esc(CONFIG.school_name || 'โรงเรียนชุมแพศึกษา') + ' — ' +
+      esc(CONFIG.site_description || '') + '</p></div>' +
+      '<div class="section-heading"><h2>ข่าวประชาสัมพันธ์ล่าสุด</h2><a href="#" class="see-more" onclick="navigate(\'news\');return false;">ดูทั้งหมด &rsaquo;</a></div>' +
+      '<div id="home-news" class="grid grid-3"></div>' +
+      '<div class="section-heading"><h2>กิจกรรมที่กำลังจะมาถึง</h2><a href="#" class="see-more" onclick="navigate(\'calendar\');return false;">ดูทั้งหมด &rsaquo;</a></div>' +
+      '<div id="home-events"></div>' +
+      '<div class="section-heading"><h2>ผลงานนักเรียนล่าสุด</h2><a href="#" class="see-more" onclick="navigate(\'studentworks\');return false;">ดูทั้งหมด &rsaquo;</a></div>' +
+      '<div id="home-works" class="grid grid-4"></div>');
+
+    google.script.run.withSuccessHandler(function (data) {
+      document.getElementById('home-news').innerHTML = data.news.length ? data.news.slice(0, 3).map(newsCard).join('') :
+        '<div class="empty-state">ยังไม่มีข่าวประชาสัมพันธ์</div>';
+
+      var upcoming = data.events.filter(function (e) { return new Date(e.event_date) >= new Date(new Date().toDateString()); }).slice(0, 3);
+      document.getElementById('home-events').innerHTML = upcoming.length ? upcoming.map(eventRow).join('') :
+        '<div class="empty-state">ยังไม่มีกิจกรรมที่กำลังจะมาถึง</div>';
+
+      document.getElementById('home-works').innerHTML = data.works.length ? data.works.slice(0, 4).map(workCard).join('') :
+        '<div class="empty-state">ยังไม่มีผลงานนักเรียน</div>';
+    }).api_getHomeFeedData();
+  }
+
+  function newsCard(n) {
+    return '<a href="#" class="card" onclick="navigate(\'newsDetail\',\'' + n.id + '\');return false;">' +
+      '<img class="card-img" src="' + esc(n.image_url || placeholderImg()) + '">' +
+      '<div class="card-body">' + (n.category ? '<span class="badge">' + esc(n.category) + '</span><br>' : '') +
+      '<div class="card-title">' + esc(n.title) + '</div>' +
+      '<div class="card-meta">' + thaiDate(n.published_date) + (n.author ? ' · ' + esc(n.author) : '') + '</div></div></a>';
+  }
+  function placeholderImg() { return 'https://placehold.co/400x260/0d5c8c/ffffff?text=Sci-Tech'; }
+
+  // ---------- ข่าวประชาสัมพันธ์ ----------
+  function renderNewsList() {
+    set('<h1 class="page-title">ข่าวประชาสัมพันธ์</h1><p class="page-subtitle">ข่าวสารและกิจกรรมของกลุ่มสาระฯ</p>' +
+      '<div id="news-list" class="grid grid-3"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      document.getElementById('news-list').innerHTML = list.length ? list.map(newsCard).join('') :
+        '<div class="empty-state">ยังไม่มีข่าวประชาสัมพันธ์</div>';
+    }).api_getNews();
+  }
+
+  function renderNewsDetail(id) {
+    google.script.run.withSuccessHandler(function (list) {
+      var n = list.filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!n) { set('<div class="empty-state">ไม่พบข่าวนี้</div>'); return; }
+      set('<div class="detail-box">' +
+        (n.image_url ? '<img class="detail-img" src="' + esc(n.image_url) + '">' : '') +
+        (n.category ? '<span class="badge">' + esc(n.category) + '</span>' : '') +
+        '<h1 class="detail-title">' + esc(n.title) + '</h1>' +
+        '<div class="detail-meta">เผยแพร่ ' + thaiDate(n.published_date) + (n.author ? ' · โดย ' + esc(n.author) : '') + '</div>' +
+        '<div style="white-space:pre-wrap;">' + linkify(n.content) + '</div>' +
+        '<br><a href="#" class="btn btn-outline" onclick="navigate(\'news\');return false;">&larr; กลับไปหน้าข่าว</a></div>');
+    }).api_getNews();
+  }
+
+  // ---------- บุคลากร ----------
+  function renderStaff() {
+    set('<h1 class="page-title">บุคลากรกลุ่มสาระฯ</h1><p class="page-subtitle">คณะครูผู้สอนในกลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี — คลิกที่รายชื่อเพื่อดูข้อมูลเพิ่มเติม</p>' +
+      '<div id="staff-list" class="grid grid-4"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      document.getElementById('staff-list').innerHTML = list.length ? list.map(function (s) {
+        return '<a href="#" class="card staff-card" onclick="navigate(\'staffDetail\',\'' + s.id + '\');return false;">' +
+          '<img class="staff-photo" src="' + esc(s.photo_url || placeholderImg()) + '">' +
+          '<div class="card-title">' + esc(s.prefix || '') + esc(s.full_name) + '</div>' +
+          '<div class="card-meta">' + esc(s.position || '') + '</div>' +
+          (s.role_in_group ? '<div class="card-desc">' + esc(s.role_in_group) + '</div>' : '') + '</a>';
+      }).join('') : '<div class="empty-state">ยังไม่มีข้อมูลบุคลากร</div>';
+    }).api_getStaff();
+  }
+
+  // ---------- ภาระงานสอน (หน้าโปรไฟล์บุคลากร) ----------
+  // แสดงเป็นการ์ดขนาดเล็กรายภาคเรียน (ภาพตารางสอนย่อ + สรุปสั้นๆ) คลิกแล้วเปิดหน้าต่างรายละเอียด: ตารางสอนขนาดใหญ่ + รายวิชา
+  var SCHEDULE_ROWS = [];
+  var TIMETABLE_ROWS = [];
+  function termKey(t) { var m = String(t).match(/(\d+)\s*\/\s*(\d{4})/); return m ? Number(m[2]) * 10 + Number(m[1]) : 0; }
+
+  // สรุปข้อมูลภาระงานของภาคเรียนหนึ่ง (ใช้ทั้งบนการ์ดย่อและในหน้าต่างรายละเอียด)
+  function scheduleStats(term) {
+    var rows = SCHEDULE_ROWS.filter(function (r) { return r.term === term; });
+    var teach = rows.filter(function (r) { return r.kind !== 'activity'; });
+    var acts = rows.filter(function (r) { return r.kind === 'activity'; });
+    var subj = {}, order = [];
+    teach.forEach(function (r) {
+      var k = (r.subject_code || '') + '|' + (r.subject_name || '');
+      if (!subj[k]) { subj[k] = { code: r.subject_code, name: r.subject_name, credit: r.credit, rooms: [], periods: 0, perRoom: 0 }; order.push(k); }
+      subj[k].periods += r.periods;
+      subj[k].perRoom = Math.max(subj[k].perRoom, r.periods);
+      if (r.class_room && subj[k].rooms.indexOf(r.class_room) === -1) subj[k].rooms.push(r.class_room);
+    });
+    var actMap = {}, actOrder = [];
+    acts.forEach(function (r) { var n = r.subject_name || 'กิจกรรม'; if (!actMap[n]) { actMap[n] = 0; actOrder.push(n); } actMap[n] += r.periods; });
+    var teachPeriods = 0; teach.forEach(function (r) { teachPeriods += r.periods; });
+    var actPeriods = 0; acts.forEach(function (r) { actPeriods += r.periods; });
+    return { has: rows.length > 0, subj: subj, order: order, actMap: actMap, actOrder: actOrder, roomCount: teach.length,
+      teachPeriods: teachPeriods, actPeriods: actPeriods, total: teachPeriods + actPeriods };
+  }
+
+  function refreshScheduleBox() {
+    var box = document.getElementById('staff-schedule-box');
+    if (!box) return;
+    var terms = [];
+    SCHEDULE_ROWS.concat(TIMETABLE_ROWS).forEach(function (r) { if (terms.indexOf(r.term) === -1) terms.push(r.term); });
+    if (!terms.length) { box.innerHTML = ''; return; }
+    terms.sort(function (x, y) { return termKey(y) - termKey(x); });
+    box.innerHTML = '<h3 style="color:var(--primary-dark);margin-bottom:12px;">ภาระงานสอน</h3><div class="grid grid-6 term-grid">' +
+      terms.map(function (t) {
+        var st = scheduleStats(t);
+        var tt = TIMETABLE_ROWS.filter(function (r) { return r.term === t; })[0];
+        return '<div class="term-card" onclick="openScheduleDetail(\'' + esc(t) + '\')">' +
+          '<div class="term-thumb">' + (tt ? '<img src="' + esc(tt.thumb) + '" alt="ตารางสอน">' : '<span style="font-size:34px;">📊</span>') + '</div>' +
+          '<div class="term-label">ภาคเรียน ' + esc(t) + '</div>' +
+          '<div class="term-sub">' + (st.has ? st.total + ' คาบ/สัปดาห์ · ' + st.order.length + ' วิชา' : 'ตารางสอน') + '</div></div>';
+      }).join('') + '</div><div style="margin-bottom:28px;"></div>';
+  }
+
+  function scheduleDetailHtml(term) {
+    var st = scheduleStats(term);
+    var colors = ['#60a5fa', '#f59e0b', '#34d399', '#a78bfa', '#f87171', '#2dd4bf'];
+    var ttIdx = -1;
+    TIMETABLE_ROWS.forEach(function (r, i) { if (r.term === term) ttIdx = i; });
+    var html = '';
+    if (ttIdx !== -1) {
+      html += '<div class="tt-wrap" onclick="openTimetable(' + ttIdx + ')" title="คลิกเพื่อดูเต็มจอ"><img class="tt-img" src="' + esc(TIMETABLE_ROWS[ttIdx].url) + '" alt="ตารางสอนรายบุคคล">' +
+        '<div class="tt-hint">ตารางสอนรายบุคคล · คลิกเพื่อดูเต็มจอ</div></div>';
+    }
+    if (!st.has) return html + '<div class="empty-state">ยังไม่มีข้อมูลสรุปรายวิชาของภาคเรียนนี้</div>';
+    html += '<div class="sch-stats">' +
+      '<div class="sch-stat"><b>' + st.order.length + '</b><span>รายวิชา</span></div>' +
+      '<div class="sch-stat"><b>' + st.roomCount + '</b><span>ห้องที่สอน</span></div>' +
+      '<div class="sch-stat"><b>' + st.teachPeriods + '</b><span>คาบสอน / สัปดาห์</span></div>' +
+      '<div class="sch-stat sch-stat-main"><b>' + st.total + '</b><span>รวม' + (st.actPeriods ? ' (รวมกิจกรรม ' + st.actPeriods + ' คาบ)' : '') + '</span></div></div>' +
+      '<div class="sch-summary"><div class="sch-summary-title">สรุปคาบสอนต่อสัปดาห์</div>' +
+      '<div class="sch-line"><span>คาบสอน (' + st.order.length + ' วิชา, ' + st.roomCount + ' ห้อง)</span><b>' + st.teachPeriods + '</b></div>' +
+      st.actOrder.map(function (n) { return '<div class="sch-line sch-line-sub"><span>กิจกรรม: ' + esc(n) + '</span><b>' + st.actMap[n] + '</b></div>'; }).join('') +
+      '<div class="sch-line sch-line-total"><span>รวมทั้งหมด</span><b>' + st.total + '</b></div></div>' +
+      st.order.map(function (k, i) {
+        var x = st.subj[k];
+        var levels = [];
+        x.rooms.forEach(function (rm) { var lv = String(rm).split('/')[0]; if (levels.indexOf(lv) === -1) levels.push(lv); });
+        return '<div class="sch-card" style="border-left-color:' + colors[i % colors.length] + ';"><div>' +
+          (x.code ? '<span class="sch-code">' + esc(x.code) + '</span>' : '') +
+          '<div class="sch-name">' + esc(x.name) + '</div>' +
+          '<div class="sch-meta">' + (levels.length ? 'ชั้น <b>' + esc(levels.join(', ')) + '</b>' : '') +
+          (x.credit ? ' &nbsp; หน่วยกิต <b>' + esc(x.credit) + '</b>' : '') +
+          (x.rooms.length ? ' &nbsp; คาบ/ห้อง <b>' + x.perRoom + '</b>' : '') + '</div>' +
+          '<div class="sch-chips">' + x.rooms.map(function (rm) { return '<span class="sch-chip">' + esc(rm) + '</span>'; }).join('') + '</div></div>' +
+          '<div class="sch-count"><b>' + x.periods + '</b><span>คาบ/สัปดาห์</span></div></div>';
+      }).join('');
+    return html;
+  }
+
+  function openScheduleDetail(term) {
+    var box = document.getElementById('modal-box');
+    box.style.maxWidth = '1000px';
+    box.innerHTML = '<h3>ภาระงานสอน ภาคเรียน ' + esc(term) + '</h3>' + scheduleDetailHtml(term) +
+      '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">ปิด</button></div>';
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  function openTimetable(idx) {
+    var t = TIMETABLE_ROWS[idx];
+    if (!t) return;
+    CURRENT_ALBUM = { displayName: 'ตารางสอน', photos: [{ url: t.url, name: 'ตารางสอน ภาคเรียน ' + t.term }] };
+    CURRENT_PHOTO_INDEX = 0;
+    showAlbumPhoto();
+    document.getElementById('album-viewer').classList.add('open');
+  }
+
+  function renderStaffDetail(id) {
+    google.script.run.withSuccessHandler(function (staffList) {
+      var s = staffList.filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!s) { set('<div class="empty-state">ไม่พบข้อมูลบุคลากร</div>'); return; }
+
+      set('<div class="detail-box">' +
+        '<div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start;margin-bottom:22px;">' +
+        '<img class="staff-photo" style="width:130px;height:130px;flex-shrink:0;" src="' + esc(s.photo_url || placeholderImg()) + '">' +
+        '<div><h1 class="detail-title" style="margin-bottom:4px;">' + esc(s.prefix || '') + esc(s.full_name) + '</h1>' +
+        '<div style="font-size:14.5px;color:var(--text-light);">' + esc(s.position || '') + '</div>' +
+        (s.role_in_group ? '<div style="font-size:14.5px;color:var(--text-light);">' + esc(s.role_in_group) + '</div>' : '') +
+        '<div style="margin-top:10px;font-size:13.5px;color:var(--text-light);">' +
+        (s.email ? '📧 ' + esc(s.email) + '<br>' : '') +
+        (s.phone ? '📞 ' + esc(s.phone) : '') + '</div></div></div>' +
+        (s.education ? '<h3 style="color:var(--primary-dark);margin-bottom:8px;">ประวัติการศึกษา</h3>' +
+          '<div style="white-space:pre-wrap;margin-bottom:24px;">' + esc(s.education) + '</div>' : '') +
+        '<div id="staff-schedule-box"></div>' +
+        '<h3 style="color:var(--primary-dark);margin-bottom:12px;">เกียรติบัตร/ผลงานของครูท่านนี้</h3>' +
+        '<div id="staff-certs-list" style="margin-bottom:28px;"><div class="loading-box">กำลังโหลด...</div></div>' +
+        '<h3 style="color:var(--primary-dark);margin-bottom:12px;">ผลงานนักเรียนที่ดูแล (เรียงล่าสุด)</h3>' +
+        '<div id="staff-works-list" class="grid grid-4"><div class="loading-box">กำลังโหลด...</div></div>' +
+        '<br><a href="#" class="btn btn-outline" onclick="navigate(\'staff\');return false;">&larr; กลับไปหน้าบุคลากร</a></div>');
+
+      SCHEDULE_ROWS = []; TIMETABLE_ROWS = [];
+      google.script.run.withSuccessHandler(function (rows) {
+        SCHEDULE_ROWS = rows || [];
+        refreshScheduleBox();
+      }).api_getTeachingSchedule(s.id);
+      google.script.run.withSuccessHandler(function (rows) {
+        TIMETABLE_ROWS = rows || [];
+        refreshScheduleBox();
+      }).api_getStaffTimetables(s.id);
+
+      google.script.run.withSuccessHandler(function (res) {
+        var files = res.files || [];
+        ATTACH_IMAGES = files.filter(function (f) { return f.isImage; });
+        document.getElementById('staff-certs-list').innerHTML = files.length ? renderAttachmentGrid(files, ATTACH_IMAGES) :
+          '<div class="empty-state">ยังไม่มีเกียรติบัตร/ผลงานที่บันทึกไว้สำหรับครูท่านนี้</div>';
+      }).api_getWorkAttachments('Staff', s.id);
+
+      google.script.run.withSuccessHandler(function (works) {
+        var related = works.filter(function (w) {
+          var idsStr = w.advisor_teacher_ids || w.advisor_teacher_id || '';
+          return String(idsStr).split(',').map(function (x) { return x.trim(); }).indexOf(String(s.id)) !== -1;
+        });
+        document.getElementById('staff-works-list').innerHTML = related.length ? related.map(workCard).join('') :
+          '<div class="empty-state">ยังไม่มีผลงานนักเรียนที่บันทึกไว้สำหรับครูท่านนี้</div>';
+      }).api_getStudentWorks();
+    }).api_getStaff();
+  }
+
+  // ---------- หลักสูตร ----------
+  function renderCurriculum() {
+    set('<h1 class="page-title">หลักสูตร / รายวิชา</h1><p class="page-subtitle">รายวิชาที่เปิดสอนในกลุ่มสาระฯ</p>' +
+      '<div id="curr-list"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      if (!list.length) { document.getElementById('curr-list').innerHTML = '<div class="empty-state">ยังไม่มีข้อมูลหลักสูตร</div>'; return; }
+      var groups = {};
+      list.forEach(function (c) { (groups[c.level || 'อื่นๆ'] = groups[c.level || 'อื่นๆ'] || []).push(c); });
+      var html = '';
+      Object.keys(groups).forEach(function (level) {
+        html += '<div class="section-heading"><h2>' + esc(level) + '</h2></div><div class="grid grid-3">' +
+          groups[level].map(function (c) {
+            return '<div class="card"><div class="card-body">' +
+              '<div class="card-title">' + esc(c.subject_name) + (c.code ? ' (' + esc(c.code) + ')' : '') + '</div>' +
+              (c.teacher ? '<div class="card-meta">ผู้สอน: ' + esc(c.teacher) + '</div>' : '') +
+              (c.description ? '<div class="card-desc">' + esc(c.description) + '</div>' : '') +
+              (c.file_url ? '<br><a href="' + esc(c.file_url) + '" target="_blank" class="btn btn-sm btn-accent">ดาวน์โหลดเอกสาร</a>' : '') +
+              '</div></div>';
+          }).join('') + '</div>';
+      });
+      document.getElementById('curr-list').innerHTML = html;
+    }).api_getCurriculum();
+  }
+
+  // ---------- ผลงานนักเรียน ----------
+  function workCard(w) {
+    var attachBtn = w.attachment_folder_id
+      ? '<br><button class="btn btn-sm btn-outline" onclick="showAttachments(\'StudentWorks\',\'' + w.id + '\')">📎 ดูไฟล์แนบ</button>'
+      : (w.file_url ? '<br><a href="' + esc(w.file_url) + '" target="_blank" class="btn btn-sm btn-outline">ดูผลงาน/ไฟล์แนบ</a>' : '');
+    return '<div class="card">' +
+      '<img class="card-img" src="' + esc(w.image_url || placeholderImg()) + '">' +
+      '<div class="card-body">' + (w.award ? '<span class="badge">🏆 ' + esc(w.award) + '</span><br>' : '') +
+      '<div class="card-title">' + esc(w.title) + '</div>' +
+      '<div class="card-meta">' + esc(w.student_name) + (w.class_room ? ' · ' + esc(w.class_room) : '') + '</div>' +
+      (w.advisor_teacher_name ? '<div class="card-meta">ครูที่ปรึกษา: ' + esc(w.advisor_teacher_name) + '</div>' : '') +
+      (w.description ? '<div class="card-desc">' + esc(w.description) + '</div>' : '') +
+      attachBtn +
+      '</div></div>';
+  }
+
+  function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); document.getElementById('modal-box').style.maxWidth = ''; }
+
+  var ATTACH_IMAGES = [];
+
+  // แสดงไฟล์แนบเป็นตาราง thumbnail (ใช้ร่วมกันทั้งหน้าต่างไฟล์แนบผลงาน และหน้าโปรไฟล์บุคลากร)
+  function renderAttachmentGrid(files, imagesForViewer) {
+    if (!files.length) return '<div class="empty-state">ยังไม่มีไฟล์</div>';
+    return '<div class="grid grid-6">' + files.map(function (f) {
+      if (f.isImage) {
+        var imgIdx = imagesForViewer.indexOf(f);
+        return '<div class="card gallery-item" onclick="openAttachImage(' + imgIdx + ')">' +
+          '<div class="attach-thumb-wrap"><img class="attach-thumb" src="' + esc(f.thumbUrl) + '"></div></div>';
+      }
+      return '<div class="card"><div class="card-body" style="text-align:center;padding:12px 8px;">' +
+        '<div style="font-size:22px;">📄</div>' +
+        '<div class="card-title" style="font-size:11px;margin-top:4px;word-break:break-word;">' + esc(f.name) + '</div>' +
+        '<a href="' + esc(f.url) + '" target="_blank" class="btn btn-sm btn-accent" style="margin-top:6px;font-size:11px;padding:5px 8px;">เปิด/ดาวน์โหลด</a></div></div>';
+    }).join('') + '</div>';
+  }
+
+  function showAttachments(sheetName, workId) {
+    document.getElementById('modal-box').innerHTML =
+      '<h3>ไฟล์แนบ</h3><div id="attach-list" class="loading-box">กำลังโหลด...</div>' +
+      '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">ปิด</button></div>';
+    document.getElementById('modal-overlay').classList.add('open');
+    google.script.run.withSuccessHandler(function (res) {
+      var h3 = document.getElementById('modal-box').querySelector('h3');
+      if (h3) h3.textContent = 'ไฟล์แนบ: ' + res.title;
+      var list = res.files || [];
+      ATTACH_IMAGES = list.filter(function (f) { return f.isImage; });
+      document.getElementById('attach-list').innerHTML = renderAttachmentGrid(list, ATTACH_IMAGES);
+    }).api_getWorkAttachments(sheetName, workId);
+  }
+
+  // เปิดรูปภาพจากไฟล์แนบแบบเต็มจอ โดยใช้ตัวแสดงสไลด์โชว์เดียวกับแกลเลอรี่ (เลื่อนดูรูปอื่นในไฟล์แนบชุดเดียวกันได้)
+  function openAttachImage(idx) {
+    CURRENT_ALBUM = {
+      displayName: 'ไฟล์แนบ',
+      photos: ATTACH_IMAGES.map(function (f) { return { url: f.url, name: f.name }; })
+    };
+    CURRENT_PHOTO_INDEX = idx;
+    showAlbumPhoto();
+    closeModal();
+    document.getElementById('album-viewer').classList.add('open');
+  }
+
+  function renderStudentWorks() {
+    set('<h1 class="page-title">ผลงานนักเรียน</h1><p class="page-subtitle">ผลงาน รางวัล และความสำเร็จของนักเรียน</p>' +
+      '<div id="works-list" class="grid grid-4"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      document.getElementById('works-list').innerHTML = list.length ? list.map(workCard).join('') :
+        '<div class="empty-state">ยังไม่มีผลงานนักเรียน</div>';
+    }).api_getStudentWorks();
+  }
+
+  // ---------- แกลเลอรี่ (แบบอัลบั้ม อ่านจากโฟลเดอร์ Google Drive) ----------
+  var GALLERY_ALBUMS = [];
+  var CURRENT_ALBUM = null;
+  var CURRENT_PHOTO_INDEX = 0;
+
+  function renderGallery() {
+    set('<h1 class="page-title">แกลเลอรี่ภาพกิจกรรม</h1><p class="page-subtitle">คลิกที่อัลบั้มเพื่อดูภาพทั้งหมดแบบสไลด์โชว์</p>' +
+      '<div id="gallery-list" class="grid grid-4"></div>');
+    google.script.run.withSuccessHandler(function (albums) {
+      GALLERY_ALBUMS = albums;
+      if (!albums.length) { document.getElementById('gallery-list').innerHTML = '<div class="empty-state">ยังไม่มีอัลบั้มภาพกิจกรรม</div>'; return; }
+      document.getElementById('gallery-list').innerHTML = albums.map(function (a, idx) {
+        // ใช้ openAlbum(idx) เสมอ (อ้างอิงด้วยตัวเลข) แทนการฝังลิงก์ดิบใน onclick โดยตรง
+        // เพราะลิงก์ภายนอกอาจมีอักขระพิเศษ (เช่น ' หรือ ") ที่ทำให้โค้ดใน onclick พังได้
+        var badge = a.photos.length ? (a.photoCount + ' ภาพ') : (a.externalLink ? 'ลิงก์ภายนอก' : '');
+        return '<div class="card gallery-item" onclick="openAlbum(' + idx + ')">' +
+          '<div class="album-cover-wrap"><img class="card-img" src="' + esc(a.coverUrl || placeholderImg()) + '">' +
+          (badge ? '<span class="album-count-badge">' + badge + '</span>' : '') + '</div>' +
+          '<div class="card-body"><div class="card-title">' + esc(a.name) + '</div>' +
+          '<div class="card-meta">' + thaiDate(a.eventDate) + '</div></div></div>';
+      }).join('');
+    }).api_getGallery();
+  }
+
+  function openAlbum(idx) {
+    var album = GALLERY_ALBUMS[idx];
+    if (!album) return;
+    if (album.externalLink && (!album.photos || !album.photos.length)) { window.open(album.externalLink, '_blank'); return; }
+    if (!album.photos || !album.photos.length) return; // ไม่มีทั้งรูปและลิงก์ ป้องกัน error
+    CURRENT_ALBUM = { displayName: album.name, photos: album.photos };
+    CURRENT_PHOTO_INDEX = 0;
+    showAlbumPhoto();
+    document.getElementById('album-viewer').classList.add('open');
+  }
+  function closeAlbumViewer() { document.getElementById('album-viewer').classList.remove('open'); }
+  function showAlbumPhoto() {
+    if (!CURRENT_ALBUM || !CURRENT_ALBUM.photos || !CURRENT_ALBUM.photos.length) return;
+    var photo = CURRENT_ALBUM.photos[CURRENT_PHOTO_INDEX];
+    if (!photo) return;
+    document.getElementById('av-image').src = photo.url;
+    document.getElementById('av-counter').textContent = (CURRENT_PHOTO_INDEX + 1) + ' / ' + CURRENT_ALBUM.photos.length;
+    document.getElementById('av-caption').textContent = CURRENT_ALBUM.displayName || CURRENT_ALBUM.name;
+  }
+  function albumPrev() {
+    if (!CURRENT_ALBUM) return;
+    CURRENT_PHOTO_INDEX = (CURRENT_PHOTO_INDEX - 1 + CURRENT_ALBUM.photos.length) % CURRENT_ALBUM.photos.length;
+    showAlbumPhoto();
+  }
+  function albumNext() {
+    if (!CURRENT_ALBUM) return;
+    CURRENT_PHOTO_INDEX = (CURRENT_PHOTO_INDEX + 1) % CURRENT_ALBUM.photos.length;
+    showAlbumPhoto();
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!document.getElementById('album-viewer').classList.contains('open')) return;
+    if (e.key === 'ArrowLeft') albumPrev();
+    else if (e.key === 'ArrowRight') albumNext();
+    else if (e.key === 'Escape') closeAlbumViewer();
+  });
+
+  // ---------- ปฏิทินกิจกรรม ----------
+  function eventRow(e) {
+    var d = new Date(e.event_date);
+    var months = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+    return '<div class="event-row"><div class="event-date-box"><div class="d">' + (isNaN(d) ? '-' : d.getDate()) +
+      '</div><div class="m">' + (isNaN(d) ? '' : months[d.getMonth()]) + '</div></div>' +
+      '<div><div class="card-title">' + esc(e.event_name) + '</div>' +
+      '<div class="card-meta">' + (e.start_time ? esc(e.start_time) + (e.end_time ? ' - ' + esc(e.end_time) : '') + ' · ' : '') + esc(e.location || '') + '</div>' +
+      (e.description ? '<div class="card-desc">' + esc(e.description) + '</div>' : '') + '</div></div>';
+  }
+  function renderCalendar() {
+    set('<h1 class="page-title">ปฏิทินกิจกรรม</h1><p class="page-subtitle">กำหนดการและกิจกรรมของกลุ่มสาระฯ</p>' +
+      '<div id="cal-list"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      document.getElementById('cal-list').innerHTML = list.length ? list.map(eventRow).join('') :
+        '<div class="empty-state">ยังไม่มีกิจกรรม</div>';
+    }).api_getCalendarEvents();
+  }
+
+  // ---------- เอกสารดาวน์โหลด ----------
+  function renderDocuments() {
+    set('<h1 class="page-title">เอกสารดาวน์โหลด</h1><p class="page-subtitle">ใบงาน แบบฟอร์ม และเอกสารต่างๆ</p>' +
+      '<div id="doc-list"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      document.getElementById('doc-list').innerHTML = list.length ? list.map(function (d) {
+        return '<div class="doc-row"><div><div class="card-title">📄 ' + esc(d.title) + '</div>' +
+          '<div class="card-meta">' + esc(d.category || '') + (d.upload_date ? ' · ' + thaiDate(d.upload_date) : '') + '</div>' +
+          (d.description ? '<div class="card-desc">' + esc(d.description) + '</div>' : '') + '</div>' +
+          '<a href="' + esc(d.file_url) + '" target="_blank" class="btn btn-sm btn-accent">ดาวน์โหลด</a></div>';
+      }).join('') : '<div class="empty-state">ยังไม่มีเอกสาร</div>';
+    }).api_getDocuments();
+  }
+
+  // ---------- คลังข้อสอบ ----------
+  var EXAM_BANK_DATA = [];
+  var ALL_EXAM_TAGS = [];
+  var EXAM_ACTIVE_TAGS = [];
+
+  function renderExamBank() {
+    EXAM_ACTIVE_TAGS = [];
+    set('<h1 class="page-title">คลังข้อสอบ</h1><p class="page-subtitle">รวมข้อสอบแข่งขัน/ข้อสอบคัดเลือกในอดีต ดาวน์โหลดได้ฟรี — เลือกได้หลายแท็ก (แสดงเฉพาะข้อสอบที่ตรงกับทุกแท็กที่เลือก)</p>' +
+      '<div class="form-group"><input class="form-control" id="exam-search" placeholder="ค้นหาชื่อชุดข้อสอบ..." oninput="filterExamBank()"></div>' +
+      '<div id="exam-tag-filters" style="margin-bottom:18px;"></div>' +
+      '<div id="exam-list"></div>');
+    google.script.run.withSuccessHandler(function (list) {
+      EXAM_BANK_DATA = list;
+      renderExamTagFilters();
+      filterExamBank();
+    }).api_getExamBank();
+  }
+
+  function renderExamTagFilters() {
+    var tagSet = {};
+    EXAM_BANK_DATA.forEach(function (e) {
+      (e.tags || '').split(',').forEach(function (t) { t = t.trim(); if (t) tagSet[t] = true; });
+    });
+    ALL_EXAM_TAGS = Object.keys(tagSet).sort(function (a, b) { return a.localeCompare(b, 'th'); });
+    var html = '<button class="tag-chip' + (EXAM_ACTIVE_TAGS.length === 0 ? ' active' : '') + '" onclick="clearExamTagFilter()">ทั้งหมด</button> ' +
+      ALL_EXAM_TAGS.map(function (t, i) {
+        return '<button class="tag-chip' + (EXAM_ACTIVE_TAGS.indexOf(t) !== -1 ? ' active' : '') + '" onclick="toggleExamTag(' + i + ')">' + esc(t) + '</button>';
+      }).join(' ');
+    document.getElementById('exam-tag-filters').innerHTML = html;
+  }
+
+  function toggleExamTag(i) {
+    var tag = ALL_EXAM_TAGS[i];
+    var idx = EXAM_ACTIVE_TAGS.indexOf(tag);
+    if (idx === -1) EXAM_ACTIVE_TAGS.push(tag); else EXAM_ACTIVE_TAGS.splice(idx, 1);
+    renderExamTagFilters();
+    filterExamBank();
+  }
+  function clearExamTagFilter() { EXAM_ACTIVE_TAGS = []; renderExamTagFilters(); filterExamBank(); }
+
+  function filterExamBank() {
+    var q = (document.getElementById('exam-search').value || '').trim().toLowerCase();
+    var filtered = EXAM_BANK_DATA.filter(function (e) {
+      var examTags = (e.tags || '').split(',').map(function (t) { return t.trim(); });
+      var tagMatch = EXAM_ACTIVE_TAGS.length === 0 || EXAM_ACTIVE_TAGS.every(function (t) { return examTags.indexOf(t) !== -1; });
+      var searchMatch = !q || String(e.title).toLowerCase().indexOf(q) !== -1;
+      return tagMatch && searchMatch;
+    });
+    document.getElementById('exam-list').innerHTML = filtered.length ? filtered.map(examRow).join('') :
+      '<div class="empty-state">ไม่พบชุดข้อสอบที่ตรงกับเงื่อนไข</div>';
+  }
+
+  function examRow(e) {
+    var tags = (e.tags || '').split(',').map(function (t) { return t.trim(); }).filter(Boolean);
+    return '<div class="doc-row"><div><div class="card-title">📝 ' + esc(e.title) + '</div>' +
+      '<div class="card-meta">' + (e.year ? 'ปี ' + esc(e.year) : '') + '</div>' +
+      (tags.length ? '<div style="margin-top:6px;">' + tags.map(function (t) { return '<span class="badge" style="margin-right:4px;">' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
+      (e.description ? '<div class="card-desc" style="margin-top:6px;">' + esc(e.description) + '</div>' : '') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      '<a href="' + esc(e.file_url) + '" target="_blank" class="btn btn-sm btn-accent">' + (e.answer_key_url ? 'ดาวน์โหลดข้อสอบ' : 'ดาวน์โหลด') + '</a>' +
+      (e.answer_key_url ? '<a href="' + esc(e.answer_key_url) + '" target="_blank" class="btn btn-sm btn-outline">ดาวน์โหลดเฉลย</a>' : '') +
+      '</div></div>';
+  }
+
+  // ---------- ติดต่อเรา ----------
+  function renderContact() {
+    set('<h1 class="page-title">ติดต่อเรา</h1><p class="page-subtitle">ส่งข้อความถึงกลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี</p>' +
+      '<div class="detail-box" style="max-width:560px;">' +
+      '<div id="contact-msg"></div>' +
+      '<div class="form-group"><label>ชื่อ-นามสกุล *</label><input class="form-control" id="c-name"></div>' +
+      '<div class="form-group"><label>อีเมล</label><input class="form-control" id="c-email"></div>' +
+      '<div class="form-group"><label>เบอร์โทรศัพท์</label><input class="form-control" id="c-phone"></div>' +
+      '<div class="form-group"><label>หัวข้อ</label><input class="form-control" id="c-subject"></div>' +
+      '<div class="form-group"><label>ข้อความ *</label><textarea class="form-control" id="c-message"></textarea></div>' +
+      '<button class="btn btn-accent btn-block" onclick="submitContactForm()">ส่งข้อความ</button></div>');
+  }
+  function submitContactForm() {
+    var data = {
+      name: document.getElementById('c-name').value.trim(),
+      email: document.getElementById('c-email').value.trim(),
+      phone: document.getElementById('c-phone').value.trim(),
+      subject: document.getElementById('c-subject').value.trim(),
+      message: document.getElementById('c-message').value.trim()
+    };
+    var box = document.getElementById('contact-msg');
+    if (!data.name || !data.message) { box.innerHTML = '<p class="login-error">กรุณากรอกชื่อและข้อความ</p>'; return; }
+    google.script.run.withSuccessHandler(function (res) {
+      box.innerHTML = res.success ? '<p style="color:#1f7a4d;">' + esc(res.message) + '</p>' : '<p class="login-error">' + esc(res.message) + '</p>';
+      if (res.success) { renderContact(); }
+    }).api_submitContact(data);
+  }
+
+  // ---------- เริ่มต้น ----------
+  navigate('home');
+</script>
+</body>
+</html>

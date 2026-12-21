@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+  <!-- ===== หน้าล็อกอิน ===== -->
+  <div class="login-wrap" id="login-screen">
+    <div class="login-box">
+      <h2>ระบบจัดการเนื้อหา</h2>
+      <div class="sub">กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี รร.ชุมแพศึกษา</div>
+      <div class="form-group"><label>ชื่อผู้ใช้งาน</label><input class="form-control" id="login-user" autofocus></div>
+      <div class="form-group"><label>รหัสผ่าน</label><input class="form-control" id="login-pass" type="password"></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:4px 0 12px;cursor:pointer;"><input type="checkbox" id="login-remember" checked style="margin-top:3px;"><span>จดจำอุปกรณ์นี้ (ครั้งต่อไปเข้าได้เลยโดยไม่ต้องใส่รหัสผ่าน จนกว่าจะกดออกจากระบบ) — ไม่ควรเลือกบนเครื่องสาธารณะ</span></label>
+      <button class="btn btn-accent btn-block" onclick="doLogin()">เข้าสู่ระบบ</button>
+      <div class="login-error" id="login-error"></div>
+      <div id="login-devices"></div>
+    </div>
+  </div>
+
+  <!-- ===== หน้าแอดมิน (แสดงหลังล็อกอินสำเร็จ) ===== -->
+  <div class="admin-shell" id="admin-shell" style="display:none;">
+    <div class="admin-mobile-topbar">
+      <button class="admin-menu-toggle" onclick="toggleAdminSidebar()">☰</button>
+      <span class="admin-mobile-title" id="admin-mobile-title">เมนูจัดการ</span>
+    </div>
+    <div class="admin-sidebar-backdrop" id="admin-sidebar-backdrop" onclick="closeAdminSidebar()"></div>
+    <aside class="admin-sidebar" id="admin-sidebar">
+      <div class="logo-area">
+        <div class="name" id="admin-name">-</div>
+        <div class="role" id="admin-role-label">ผู้ดูแลระบบเว็บไซต์</div>
+      </div>
+      <a href="#" class="admin-link" data-section="ContactMessages">📨 ข้อความติดต่อ</a>
+      <a href="#" class="admin-link" data-section="News">📰 ข่าวประชาสัมพันธ์</a>
+      <a href="#" class="admin-link" data-section="Staff">👩‍🏫 บุคลากร</a>
+      <a href="#" class="admin-link" data-section="Curriculum">📚 หลักสูตร/รายวิชา</a>
+      <a href="#" class="admin-link" data-section="StudentWorks">🏆 ผลงานนักเรียน</a>
+      <a href="#" class="admin-link" data-section="Gallery">🖼️ แกลเลอรี่ภาพ</a>
+      <a href="#" class="admin-link" data-section="CalendarEvents">📅 ปฏิทินกิจกรรม</a>
+      <a href="#" class="admin-link" data-section="Documents">📄 เอกสารดาวน์โหลด</a>
+      <a href="#" class="admin-link" data-section="ExamBank">📝 คลังข้อสอบ</a>
+      <a href="#" class="admin-link" data-section="SubstituteTeaching">🔄 จัดสอนแทน</a>
+      <a href="#" class="admin-link" data-section="ScheduleImport" style="display:none;">🗓️ นำเข้าตารางสอน</a>
+      <a href="#" class="admin-link" data-section="SiteConfig">⚙️ ตั้งค่าเว็บไซต์</a>
+      <a href="#" class="admin-link" data-section="Account">🔑 บัญชีผู้ใช้งาน</a>
+      <a href="#" class="admin-link" onclick="doLogout();return false;">🚪 ออกจากระบบ</a>
+      <div style="padding:14px 22px;"><a href="index.html" target="_top" style="color:#fff;opacity:0.7;font-size:12.5px;">&larr; กลับหน้าเว็บไซต์หลัก</a></div>
+    </aside>
+    <div class="admin-content">
+      <div id="admin-body"><div class="loading-box">กำลังโหลด...</div></div>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="modal-overlay">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/config.js"></script>
+<script src="assets/backend.js"></script>
+<script>
+  var TOKEN = null;
+  var CURRENT_ROLE = 'admin';
+
+  // ปรับโทนสีหลักของหน้าแอดมินให้ตรงกับที่ตั้งค่าไว้ในเว็บไซต์ (ถ้ามี)
+  function darkenColor(hex, percent) {
+    hex = String(hex || '').replace('#', '');
+    if (hex.length === 3) hex = hex.split('').map(function (c) { return c + c; }).join('');
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) return '#08415f';
+    var num = parseInt(hex, 16);
+    var r = Math.max(0, (num >> 16) - Math.round(255 * percent));
+    var g = Math.max(0, ((num >> 8) & 0x00FF) - Math.round(255 * percent));
+    var b = Math.max(0, (num & 0x0000FF) - Math.round(255 * percent));
+    return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+  }
+  google.script.run.withSuccessHandler(function (config) {
+    if (config && config.primary_color) {
+      document.documentElement.style.setProperty('--primary', config.primary_color);
+      document.documentElement.style.setProperty('--primary-dark', darkenColor(config.primary_color, 0.15));
+    }
+  }).api_getSiteConfig();
+  var CURRENT_SECTION = 'ContactMessages';
+  var CURRENT_EDIT = null;
+  var PENDING_UPLOADS = {};
+  var STAFF_CACHE = null;
+
+  function ensureStaffCache(callback) {
+    if (STAFF_CACHE) { callback(); return; }
+    gsRun('api_adminGetAll', TOKEN, 'Staff').then(function (rows) {
+      // เรียงตามลำดับ id (ลำดับที่เพิ่มเข้าระบบ) ไม่ใช้ลำดับล่าสุดขึ้นก่อนแบบตาราง
+      // เพื่อให้รายการติ๊กเลือกครูที่ปรึกษามีลำดับคงที่ คุ้นเคย ไม่สลับตำแหน่งไปมา
+      STAFF_CACHE = rows.slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+      callback();
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function resolveStaffName(id) {
+    if (!id) return '-';
+    var s = (STAFF_CACHE || []).filter(function (x) { return String(x.id) === String(id); })[0];
+    return s ? (s.prefix || '') + s.full_name : '-';
+  }
+
+  function resolveStaffNames(idsStr) {
+    var ids = String(idsStr || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!ids.length) return '-';
+    var names = ids.map(resolveStaffName).filter(function (n) { return n && n !== '-'; });
+    return names.length ? names.join(', ') : '-';
+  }
+
+  // ---------------- ตัวช่วยเรียก API (ผ่าน assets/backend.js) แบบ Promise ----------------
+  // เซสชันถูกจัดการโดย Supabase (ต่ออายุอัตโนมัติ) และจดจำอุปกรณ์ในตัว จึงไม่ต้องมี token/ต่อเซสชันเองอีก
+  function canStoreDevice() { try { localStorage.setItem('cps_probe', '1'); localStorage.removeItem('cps_probe'); return true; } catch (e) { return false; } }
+  function deviceLabel() {
+    var ua = navigator.userAgent || '', os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'ไม่ทราบระบบ';
+    var br = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'เบราว์เซอร์';
+    return br + ' บน ' + os;
+  }
+  function rawRun(fn, args) {
+    return new Promise(function (resolve, reject) {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
+        reject(err && err.message ? err : { message: String(err) });
+      })[fn].apply(null, args);
+    });
+  }
+  function gsRun(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return rawRun(fn, args).catch(function (err) {
+      // เซสชันหมดอายุ/อุปกรณ์ถูกเพิกถอน -> กลับหน้าล็อกอิน
+      if (fn !== 'api_login' && fn !== 'api_logout' && fn !== 'api_checkSession' && /เซสชันหมดอายุ/.test(err.message || '')) forceLoginScreen(err.message);
+      throw err;
+    });
+  }
+  function forceLoginScreen(msg) {
+    TOKEN = null;
+    document.getElementById('admin-shell').style.display = 'none';
+    document.getElementById('login-screen').style.display = 'flex';
+    document.getElementById('login-error').textContent = msg || '';
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function showToast(msg, isError) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.className = 'toast show' + (isError ? ' error' : '');
+    setTimeout(function () { t.className = 'toast'; }, 3200);
+  }
+  function todayStr() { return new Date().toISOString().slice(0, 10); }
+
+  // ---------------- ล็อกอิน / เซสชัน ----------------
+  function doLogin(revokeId) {
+    var u = document.getElementById('login-user').value.trim();
+    var p = document.getElementById('login-pass').value;
+    document.getElementById('login-error').textContent = '';
+    if (!u || !p) { document.getElementById('login-error').textContent = 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน'; return; }
+    var remember = document.getElementById('login-remember').checked && canStoreDevice();
+    gsRun('api_login', u, p, remember, deviceLabel(), typeof revokeId === 'string' ? revokeId : '').then(function (res) {
+      if (res.needRevoke) { showDeviceLimit(res); return; }
+      if (!res.success) { document.getElementById('login-error').textContent = res.message; return; }
+      document.getElementById('login-devices').innerHTML = '';
+      document.getElementById('login-pass').value = '';
+      TOKEN = 'sb';
+      enterAdmin(res.fullName, res.role);
+    }).catch(function (err) { document.getElementById('login-error').textContent = err.message; });
+  }
+  function showDeviceLimit(res) {
+    document.getElementById('login-error').textContent = res.message;
+    document.getElementById('login-devices').innerHTML = '<div style="margin-top:10px;font-size:13px;">' + res.devices.map(function (d) {
+      return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;border:1px solid #ddd;border-radius:8px;padding:8px 10px;margin-bottom:6px;">' +
+        '<div><b>' + esc(d.name) + '</b><div style="font-size:12px;color:#777;">ใช้ล่าสุด ' + esc(String(d.last_used).substring(0, 16).replace('T', ' ')) + '</div></div>' +
+        '<button class="btn btn-sm btn-outline" data-id="' + esc(d.id) + '" onclick="doLogin(this.dataset.id)">ออกจากเครื่องนี้ แล้วเข้าที่เครื่องนี้แทน</button></div>';
+    }).join('') + '</div>';
+  }
+
+  function doLogout() {
+    gsRun('api_logout').catch(function () {}).then(function () { forceLoginScreen(''); });
+  }
+
+  function enterAdmin(fullName, role) {
+    CURRENT_ROLE = role || 'admin';
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('admin-shell').style.display = 'flex';
+    document.getElementById('admin-name').textContent = fullName || '';
+    document.getElementById('admin-role-label').textContent = CURRENT_ROLE === 'super_admin' ? 'Super Admin' : 'Admin';
+    // เฉพาะ Super Admin เท่านั้นที่เห็นเมนูตั้งค่าเว็บไซต์ (มีผลกับทั้งเว็บไซต์)
+    var siteConfigLink = document.querySelector('.admin-link[data-section="SiteConfig"]');
+    if (siteConfigLink) siteConfigLink.style.display = (CURRENT_ROLE === 'super_admin') ? '' : 'none';
+    var scheduleLink = document.querySelector('.admin-link[data-section="ScheduleImport"]');
+    if (scheduleLink) scheduleLink.style.display = (CURRENT_ROLE === 'super_admin') ? '' : 'none';
+    document.querySelectorAll('.admin-link[data-section]').forEach(function (link) {
+      link.addEventListener('click', function (e) {
+        e.preventDefault();
+        document.querySelectorAll('.admin-link').forEach(function (l) { l.classList.remove('active'); });
+        link.classList.add('active');
+        openSection(link.dataset.section);
+        closeAdminSidebar(); // ปิดเมนูมือถืออัตโนมัติหลังเลือกรายการ
+      });
+    });
+    document.querySelector('.admin-link[data-section="ContactMessages"]').classList.add('active');
+    openSection('ContactMessages');
+  }
+
+  function toggleAdminSidebar() {
+    document.getElementById('admin-sidebar').classList.toggle('open');
+    document.getElementById('admin-sidebar-backdrop').classList.toggle('open');
+  }
+  function closeAdminSidebar() {
+    document.getElementById('admin-sidebar').classList.remove('open');
+    document.getElementById('admin-sidebar-backdrop').classList.remove('open');
+  }
+
+  // ตรวจสอบเซสชันเดิมเมื่อเปิดหน้าใหม่ (Supabase จดจำอุปกรณ์ไว้ให้ จนกว่าจะกดออกจากระบบ)
+  (function checkExistingSession() {
+    rawRun('api_checkSession', []).then(function (res) {
+      if (res.valid) { TOKEN = 'sb'; enterAdmin(res.fullName, res.role); }
+    }).catch(function () {});
+  })();
+
+
+  // ---------------- นิยามฟิลด์ของแต่ละตาราง ----------------
+  var FIELD_DEFS = {
+    News: [
+      { key: 'title', label: 'หัวข้อข่าว', type: 'text', required: true },
+      { key: 'category', label: 'หมวดหมู่', type: 'text', placeholder: 'เช่น กิจกรรม, ประกาศ' },
+      { key: 'image_url', label: 'รูปภาพประกอบ', type: 'image', folder: 'News' },
+      { key: 'published_date', label: 'วันที่เผยแพร่', type: 'date', required: true },
+      { key: 'author', label: 'ผู้เขียน', type: 'text' },
+      { key: 'status', label: 'สถานะ', type: 'select', options: ['published', 'draft'] },
+      { key: 'content', label: 'เนื้อหาข่าว', type: 'textarea', required: true, hint: 'ใส่ลิงก์ได้โดยวาง URL ตรงๆ เช่น https://... หรือกำหนดข้อความลิงก์เองด้วยรูปแบบ [ข้อความ](URL)' }
+    ],
+    Staff: [
+      { key: 'prefix', label: 'คำนำหน้า', type: 'text', placeholder: 'นาย/นาง/นางสาว' },
+      { key: 'full_name', label: 'ชื่อ-นามสกุล', type: 'text', required: true },
+      { key: 'position', label: 'ตำแหน่ง', type: 'text', placeholder: 'เช่น ครู คศ.2 / หัวหน้ากลุ่มสาระฯ' },
+      { key: 'role_in_group', label: 'หน้าที่ในกลุ่มสาระฯ', type: 'text' },
+      { key: 'education', label: 'ประวัติการศึกษา', type: 'textarea', placeholder: 'เช่น ปริญญาตรี วท.บ. (ฟิสิกส์) มหาวิทยาลัยขอนแก่น' },
+      { key: 'photo_url', label: 'รูปภาพ', type: 'image', folder: 'Staff' },
+      { key: 'email', label: 'อีเมล', type: 'text' },
+      { key: 'phone', label: 'เบอร์โทร', type: 'text' },
+      { key: 'order_no', label: 'ลำดับการแสดงผล', type: 'number' },
+      { key: 'attachment_folder_id', label: 'เกียรติบัตร/ภาพโล่รางวัล (เก็บได้หลายไฟล์ผ่านโฟลเดอร์ Google Drive)', type: 'attachment_folder' },
+      { key: 'status', label: 'สถานะ', type: 'select', options: ['active', 'inactive'] }
+    ],
+    Curriculum: [
+      { key: 'level', label: 'ระดับชั้น', type: 'text', required: true, placeholder: 'เช่น มัธยมศึกษาตอนต้น' },
+      { key: 'subject_name', label: 'ชื่อรายวิชา', type: 'text', required: true },
+      { key: 'code', label: 'รหัสวิชา', type: 'text' },
+      { key: 'teacher', label: 'ผู้สอน', type: 'text' },
+      { key: 'description', label: 'คำอธิบายรายวิชา', type: 'textarea' },
+      { key: 'file_url', label: 'เอกสารประกอบ', type: 'file', folder: 'Curriculum' },
+      { key: 'order_no', label: 'ลำดับการแสดงผล', type: 'number' },
+      { key: 'status', label: 'สถานะ', type: 'select', options: ['active', 'inactive'] }
+    ],
+    Gallery: [
+      { key: 'album_name', label: 'ชื่ออัลบั้ม', type: 'text', required: true },
+      { key: 'event_date', label: 'วันที่จัดกิจกรรม', type: 'date' },
+      { key: 'cover_url', label: 'ภาพปก (ถ้าไม่ได้ซิงค์จาก Drive ให้อัปโหลดเอง)', type: 'image', folder: 'Gallery' },
+      { key: 'external_link', label: 'ลิงก์แหล่งข้อมูลภายนอก (เช่น Facebook, Google Photos) — ถ้าใส่ไว้ กดอัลบั้มจะพาไปที่ลิงก์นี้แทนการเปิดสไลด์โชว์ภายใน', type: 'text', placeholder: 'https://...' },
+      { key: 'status', label: 'สถานะ', type: 'select', options: ['published', 'draft'] }
+    ],
+    CalendarEvents: [
+      { key: 'event_name', label: 'ชื่อกิจกรรม', type: 'text', required: true },
+      { key: 'event_date', label: 'วันที่จัดกิจกรรม', type: 'date', required: true },
+      { key: 'start_time', label: 'เวลาเริ่ม', type: 'text', placeholder: 'เช่น 08:30 น.' },
+      { key: 'end_time', label: 'เวลาสิ้นสุด', type: 'text', placeholder: 'เช่น 12:00 น.' },
+      { key: 'location', label: 'สถานที่', type: 'text' },
+      { key: 'description', label: 'รายละเอียด', type: 'textarea' }
+    ],
+    StudentWorks: [
+      { key: 'title', label: 'ชื่อผลงาน', type: 'text', required: true },
+      { key: 'student_name', label: 'ชื่อนักเรียน', type: 'text', required: true },
+      { key: 'class_room', label: 'ชั้นเรียน', type: 'text', placeholder: 'เช่น ม.5/1' },
+      { key: 'advisor_teacher_ids', label: 'ครูที่ปรึกษา/ครูผู้ควบคุม (เลือกได้มากกว่า 1 คน)', type: 'staff_multiselect' },
+      { key: 'award', label: 'รางวัลที่ได้รับ', type: 'text' },
+      { key: 'description', label: 'รายละเอียดผลงาน', type: 'textarea' },
+      { key: 'image_url', label: 'รูปภาพผลงาน', type: 'image', folder: 'StudentWorks' },
+      { key: 'attachment_folder_id', label: 'ไฟล์แนบ (เก็บได้หลายไฟล์ผ่านโฟลเดอร์ Google Drive)', type: 'attachment_folder' },
+      { key: 'work_date', label: 'วันที่', type: 'date' },
+      { key: 'status', label: 'สถานะ', type: 'select', options: ['published', 'draft'] }
+    ],
+    Documents: [
+      { key: 'title', label: 'ชื่อเอกสาร', type: 'text', required: true },
+      { key: 'category', label: 'หมวดหมู่', type: 'text' },
+      { key: 'description', label: 'คำอธิบาย', type: 'textarea' },
+      { key: 'file_url', label: 'ไฟล์เอกสาร', type: 'file', folder: 'Documents', required: true },
+      { key: 'upload_date', label: 'วันที่อัปโหลด', type: 'date' }
+    ],
+    ExamBank: [
+      { key: 'title', label: 'ชื่อชุดข้อสอบ', type: 'text', required: true, placeholder: 'เช่น ข้อสอบฟิสิกส์ โควต้า มข. ปี 2567' },
+      { key: 'tags', label: 'หมวดหมู่/แท็ก', type: 'text', required: true, placeholder: 'คั่นด้วยจุลภาค เช่น ฟิสิกส์, โควต้า' },
+      { key: 'year', label: 'ปีการศึกษา/ปีที่สอบ', type: 'text', placeholder: 'เช่น 2567' },
+      { key: 'description', label: 'รายละเอียดเพิ่มเติม', type: 'textarea' },
+      { key: 'file_url', label: 'ไฟล์ข้อสอบ (PDF/Word)', type: 'file', folder: 'ExamBank', required: true },
+      { key: 'answer_key_url', label: 'ไฟล์เฉลย (ใส่เฉพาะกรณีมีเฉลย)', type: 'file', folder: 'ExamBank' },
+      { key: 'status', label: 'สถานะ', type: 'select', options: ['published', 'draft'] },
+      { key: 'upload_date', label: 'วันที่อัปโหลด', type: 'date' }
+    ]
+  };
+
+  var LIST_COLUMNS = {
+    News: ['title', 'category', 'published_date', 'status'],
+    Staff: ['full_name', 'position', 'order_no', 'status'],
+    Curriculum: ['level', 'subject_name', 'teacher', 'status'],
+    Gallery: ['album_name', 'event_date', 'photo_count', 'status'],
+    CalendarEvents: ['event_name', 'event_date', 'location'],
+    StudentWorks: ['title', 'student_name', 'advisor_teacher_ids', 'award', 'status'],
+    Documents: ['title', 'category', 'upload_date'],
+    ExamBank: ['title', 'tags', 'year', 'status']
+  };
+
+  var SECTION_TITLES = {
+    News: 'ข่าวประชาสัมพันธ์', Staff: 'บุคลากร', Curriculum: 'หลักสูตร/รายวิชา',
+    Gallery: 'แกลเลอรี่ภาพกิจกรรม', CalendarEvents: 'ปฏิทินกิจกรรม',
+    StudentWorks: 'ผลงานนักเรียน', Documents: 'เอกสารดาวน์โหลด', ExamBank: 'คลังข้อสอบ',
+    ContactMessages: 'ข้อความติดต่อ', SiteConfig: 'ตั้งค่าเว็บไซต์', ScheduleImport: 'นำเข้าตารางสอน', SubstituteTeaching: 'จัดสอนแทน', Account: 'บัญชีผู้ใช้งาน'
+  };
+
+  // ---------------- Router หลักของแอดมิน ----------------
+  function openSection(section) {
+    CURRENT_SECTION = section;
+    var mobileTitle = document.getElementById('admin-mobile-title');
+    if (mobileTitle) mobileTitle.textContent = SECTION_TITLES[section] || 'เมนูจัดการ';
+    var body = document.getElementById('admin-body');
+    body.innerHTML = '<div class="loading-box">กำลังโหลด...</div>';
+    if (section === 'ContactMessages') return loadContactMessages();
+    if (section === 'SiteConfig') return loadSiteConfig();
+    if (section === 'ScheduleImport') return loadScheduleImport();
+    if (section === 'SubstituteTeaching') return loadSubstitute();
+    if (section === 'Account') return loadAccountPage();
+    loadListView(section);
+  }
+
+  // ---------------- มุมมองตาราง (ใช้ร่วมกันทุกตารางข้อมูลหลัก) ----------------
+  function loadListView(sheetName) {
+    if (sheetName === 'StudentWorks' && !STAFF_CACHE) { ensureStaffCache(function () { loadListView(sheetName); }); return; }
+    gsRun('api_adminGetAll', TOKEN, sheetName).then(function (rows) {
+      var cols = LIST_COLUMNS[sheetName];
+      var extraBtn = (sheetName === 'StudentWorks' || sheetName === 'Staff')
+        ? '<button class="btn btn-outline" onclick="fixWorkAttachmentSharing(\'' + sheetName + '\')">🔧 ซ่อมสิทธิ์ไฟล์แนบ</button> '
+        : (sheetName === 'Gallery'
+          ? '<button class="btn btn-outline" onclick="syncGalleryFromDrive()">🔄 ซิงค์จาก Drive</button> ' +
+            '<button class="btn btn-outline" onclick="openGalleryRootFolder()">📁 เปิดโฟลเดอร์ Gallery</button> ' +
+            '<button class="btn btn-outline" onclick="showCreateGalleryFolderForm()">+ สร้างโฟลเดอร์อัลบั้ม</button> '
+          : '');
+      var html = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">' + SECTION_TITLES[sheetName] +
+        ' <span style="font-size:13px;color:var(--text-light);font-weight:400;">(' + rows.length + ' รายการ)</span></h2>' +
+        '<div>' + extraBtn + '<button class="btn btn-accent" onclick="openForm(\'' + sheetName + '\')">+ เพิ่มรายการใหม่</button></div></div>';
+      if (sheetName === 'Gallery') {
+        html += '<div class="detail-box" style="margin-bottom:20px;font-size:13.5px;color:var(--text-light);">' +
+          '<b>วิธีเพิ่มอัลบั้มรูปภาพ:</b> กด "สร้างโฟลเดอร์อัลบั้ม" ตั้งชื่อขึ้นต้นด้วยวันที่ เช่น <code>2569-09-12 ค่ายวิทยาศาสตร์</code> แล้วคัดลอกรูปภาพวางในโฟลเดอร์นั้นบน Drive จากนั้นกด "🔄 ซิงค์จาก Drive" เพื่อดึงมาแสดงบนเว็บ (ไม่ได้ดึงสดๆ ทุกครั้งเพื่อความเร็ว ต้องกดซิงค์เองเมื่อมีการเพิ่ม/แก้ไขรูป)<br>' +
+          '<b>หรือ</b> กด "+ เพิ่มรายการใหม่" เพื่อเพิ่มอัลบั้มที่เป็น<b>ลิงก์ไปแหล่งข้อมูลภายนอก</b> (เช่น Facebook, Google Photos) โดยไม่ต้องอัปโหลดรูปเข้าระบบเลยก็ได้</div>';
+      }
+      if (!rows.length) {
+        html += '<div class="empty-state" style="background:#fff;border-radius:10px;padding:40px;">ยังไม่มีข้อมูล — กดปุ่ม "เพิ่มรายการใหม่" เพื่อเริ่มต้น</div>';
+      } else {
+        html += '<div class="table-wrap"><table class="admin-table"><thead><tr>';
+        cols.forEach(function (c) { html += '<th>' + colLabel(sheetName, c) + '</th>'; });
+        html += '<th style="width:120px;">จัดการ</th></tr></thead><tbody>';
+        rows.forEach(function (r) {
+          html += '<tr>';
+          cols.forEach(function (c) {
+            var val = r[c];
+            if (c === 'status') val = '<span class="status-pill status-' + esc(val) + '">' + esc(val) + '</span>';
+            else if (c === 'advisor_teacher_ids' || c === 'teacher_ids') val = esc(resolveStaffNames(val));
+            else val = esc(val);
+            html += '<td>' + val + '</td>';
+          });
+          html += '<td><button class="btn btn-sm btn-outline" onclick=\'openForm("' + sheetName + '", ' + JSON.stringify(r).replace(/'/g, "&#39;") + ')\'>แก้ไข</button> ' +
+            '<button class="btn btn-sm btn-danger" onclick="deleteRow(\'' + sheetName + '\',\'' + r.id + '\')">ลบ</button></td>';
+          html += '</tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      document.getElementById('admin-body').innerHTML = html;
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function colLabel(sheetName, key) {
+    var systemLabels = { photo_count: 'จำนวนรูป' }; // คอลัมน์ที่ระบบจัดการให้ ไม่มีในฟอร์มแก้ไข
+    var f = FIELD_DEFS[sheetName].filter(function (x) { return x.key === key; })[0];
+    return f ? f.label : (systemLabels[key] || key);
+  }
+
+  function deleteRow(sheetName, id) {
+    if (!confirm('ยืนยันการลบรายการนี้? การลบไม่สามารถย้อนกลับได้')) return;
+    gsRun('api_adminDeleteRecord', TOKEN, sheetName, id).then(function () {
+      showToast('ลบรายการสำเร็จ'); loadListView(sheetName);
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function createWorkAttachmentFolder(sheetName, workId) {
+    gsRun('api_adminCreateWorkAttachmentFolder', TOKEN, sheetName, workId).then(function (res) {
+      showToast('สร้างโฟลเดอร์ไฟล์แนบสำเร็จ — วางไฟล์ลงไปได้เลย');
+      window.open(res.folderUrl, '_blank');
+      closeModal();
+      loadListView(sheetName);
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function fixWorkAttachmentSharing(sheetName) {
+    showToast('กำลังซ่อมสิทธิ์การแชร์...');
+    gsRun('api_adminFixWorkAttachmentSharing', TOKEN, sheetName).then(function (res) {
+      showToast('ซ่อมสิทธิ์เรียบร้อย (' + res.count + ' รายการ)');
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  // ---------------- ฟอร์มเพิ่ม/แก้ไข (Modal) ----------------
+  function openForm(sheetName, record) {
+    if (sheetName === 'StudentWorks' && !STAFF_CACHE) { ensureStaffCache(function () { openForm(sheetName, record); }); return; }
+    CURRENT_EDIT = record || null;
+    PENDING_UPLOADS = {};
+    var fields = FIELD_DEFS[sheetName];
+    var html = '<h3>' + (record ? 'แก้ไข' : 'เพิ่ม') + SECTION_TITLES[sheetName] + '</h3>';
+    fields.forEach(function (f) {
+      var val = record ? (record[f.key] || '') : '';
+      if (!record && f.type === 'date') val = todayStr();
+      html += '<div class="form-group"><label>' + f.label + (f.required ? ' *' : '') + '</label>';
+      if (f.type === 'textarea') {
+        html += '<textarea class="form-control" id="field-' + f.key + '" placeholder="' + (f.placeholder || '') + '">' + esc(val) + '</textarea>' +
+          (f.hint ? '<div style="font-size:12px;color:var(--text-light);margin-top:4px;">' + f.hint + '</div>' : '');
+      } else if (f.type === 'select') {
+        html += '<select class="form-control" id="field-' + f.key + '">' +
+          f.options.map(function (o) { return '<option value="' + o + '"' + (o === val ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
+      } else if (f.type === 'staff_select') {
+        html += '<select class="form-control" id="field-' + f.key + '"><option value="">-- ไม่ระบุ --</option>' +
+          (STAFF_CACHE || []).map(function (s) {
+            var label = (s.prefix || '') + s.full_name;
+            return '<option value="' + s.id + '"' + (String(val) === String(s.id) ? ' selected' : '') + '>' + esc(label) + '</option>';
+          }).join('') + '</select>';
+      } else if (f.type === 'staff_multiselect') {
+        // รองรับข้อมูลเก่าที่เคยเลือกครูได้คนเดียว (advisor_teacher_id) เผื่อยังไม่ได้แก้ไขรายการนั้น
+        var rawVal = val || (record ? (record.advisor_teacher_id || '') : '');
+        var selectedIds = String(rawVal).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+        html += '<div style="border:1px solid var(--border);border-radius:8px;padding:10px 14px;max-height:180px;overflow-y:auto;">' +
+          ((STAFF_CACHE || []).length ? (STAFF_CACHE || []).map(function (s) {
+            var checked = selectedIds.indexOf(String(s.id)) !== -1 ? ' checked' : '';
+            var label = (s.prefix || '') + s.full_name;
+            return '<label style="display:block;font-size:13.5px;padding:4px 0;cursor:pointer;">' +
+              '<input type="checkbox" class="ms-check-' + f.key + '" value="' + s.id + '"' + checked + '> ' + esc(label) + '</label>';
+          }).join('') : '<div style="font-size:13px;color:var(--text-light);">ยังไม่มีข้อมูลบุคลากร</div>') + '</div>';
+      } else if (f.type === 'image' || f.type === 'file') {
+        // ตรวจจากรูปแบบ URL จริงว่าเป็นรูปภาพหรือไม่ (ไม่ใช่ดูแค่ชนิดฟิลด์ที่ประกาศไว้)
+        // เพื่อให้ช่อง "ไฟล์แนบ" แสดงตัวอย่างรูปได้ถูกต้อง ถ้าไฟล์ที่เคยอัปโหลดไว้เป็นรูปภาพ
+        var isImageUrl = val && val.indexOf('/thumbnail?') !== -1;
+        html += '<input type="file" class="form-control" id="field-' + f.key + '" accept="' + (f.type === 'image' ? 'image/*' : '*/*') + '" onchange="handleFileSelect(this,\'' + f.key + '\',\'' + f.folder + '\')">' +
+          '<div id="preview-' + f.key + '">' + (isImageUrl ? '<img class="thumb-preview" src="' + esc(val) + '">' : (val ? '<div style="font-size:12.5px;margin-top:6px;">ไฟล์ปัจจุบัน: <a href="' + esc(val) + '" target="_blank">เปิดไฟล์</a></div>' : '')) + '</div>';
+      } else if (f.type === 'attachment_folder') {
+        if (!record) {
+          html += '<div style="font-size:13px;color:var(--text-light);border:1px dashed var(--border);border-radius:8px;padding:12px;">บันทึกรายการนี้ก่อน แล้วกลับมาแก้ไขอีกครั้งเพื่อเพิ่มไฟล์แนบ (เพิ่มได้หลายไฟล์ผ่านโฟลเดอร์ Google Drive)</div>';
+        } else if (record.attachment_folder_id) {
+          html += '<button type="button" class="btn btn-outline btn-sm" onclick="window.open(\'https://drive.google.com/drive/folders/' + record.attachment_folder_id + '\',\'_blank\')">📁 เปิดโฟลเดอร์ไฟล์แนบ (วางไฟล์เพิ่มได้ที่นี่)</button>' +
+            '<div style="font-size:12.5px;color:var(--text-light);margin-top:6px;">วางไฟล์กี่ไฟล์ก็ได้ในโฟลเดอร์นี้บน Google Drive แล้วมันจะขึ้นแสดงบนเว็บไซต์ให้อัตโนมัติ</div>';
+        } else {
+          html += '<button type="button" class="btn btn-accent btn-sm" onclick="createWorkAttachmentFolder(\'' + sheetName + '\', \'' + record.id + '\')">+ สร้างโฟลเดอร์ไฟล์แนบ</button>';
+        }
+      } else {
+        html += '<input class="form-control" id="field-' + f.key + '" type="' + (f.type === 'number' ? 'number' : (f.type === 'date' ? 'date' : 'text')) +
+          '" value="' + esc(val) + '" placeholder="' + (f.placeholder || '') + '">';
+      }
+      html += '</div>';
+    });
+    html += '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">ยกเลิก</button>' +
+      '<button class="btn btn-accent" id="save-btn" onclick="saveRecord(\'' + sheetName + '\')">บันทึก</button></div>';
+    document.getElementById('modal-box').innerHTML = html;
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); CURRENT_EDIT = null; PENDING_UPLOADS = {}; }
+
+  function handleFileSelect(input, key, folder) {
+    var file = input.files[0];
+    if (!file) return;
+    var prev = document.getElementById('preview-' + key);
+    if (prev) prev.innerHTML = '<div style="font-size:12.5px;margin-top:6px;color:var(--text-light);">กำลังเตรียมไฟล์...</div>';
+    // เก็บเป็น Promise ทันทีที่เลือกไฟล์ (ไม่รอ FileReader อ่านเสร็จก่อนค่อยเก็บ)
+    // เพื่อป้องกันกรณีผู้ใช้กด "บันทึก" เร็วกว่าที่ไฟล์จะอ่านเสร็จ ทำให้รูปหายไป
+    PENDING_UPLOADS[key] = new Promise(function (resolve) {
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        if (file.type.indexOf('image/') === 0) {
+          prev.innerHTML = '<img class="thumb-preview" src="' + e.target.result + '">';
+        } else {
+          prev.innerHTML = '<div style="font-size:12.5px;margin-top:6px;">เลือกไฟล์แล้ว: ' + esc(file.name) + '</div>';
+        }
+        resolve({ base64: e.target.result, name: file.name, type: file.type || 'application/octet-stream', folder: folder });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function saveRecord(sheetName) {
+    var fields = FIELD_DEFS[sheetName];
+    var saveBtn = document.getElementById('save-btn');
+    saveBtn.textContent = 'กำลังบันทึก...'; saveBtn.disabled = true;
+
+    // ตรวจสอบฟิลด์ที่จำเป็น (ยกเว้นไฟล์/รูปที่มีของเดิมอยู่แล้ว)
+    for (var i = 0; i < fields.length; i++) {
+      var f = fields[i];
+      if (f.required && f.type !== 'image' && f.type !== 'file' && f.type !== 'staff_multiselect' && f.type !== 'attachment_folder') {
+        var el = document.getElementById('field-' + f.key);
+        if (!el.value.trim()) { showToast('กรุณากรอก "' + f.label + '"', true); saveBtn.textContent = 'บันทึก'; saveBtn.disabled = false; return; }
+      }
+    }
+
+    var data = {};
+    var uploadChain = Promise.resolve();
+    fields.forEach(function (f) {
+      if (f.type === 'attachment_folder') return; // จัดการแยกผ่านปุ่มสร้าง/เปิดโฟลเดอร์ ไม่ต้องอ่านค่าจากฟอร์มตรงนี้
+      if (f.type === 'image' || f.type === 'file') {
+        if (PENDING_UPLOADS[f.key]) {
+          uploadChain = uploadChain.then(function () {
+            return PENDING_UPLOADS[f.key].then(function (pu) {
+              return gsRun('api_uploadFile', TOKEN, pu.base64, pu.name, pu.type, pu.folder).then(function (res) {
+                data[f.key] = res.url;
+              });
+            });
+          });
+        } else if (CURRENT_EDIT && CURRENT_EDIT[f.key]) {
+          data[f.key] = CURRENT_EDIT[f.key];
+        } else {
+          data[f.key] = '';
+        }
+      } else if (f.type === 'staff_multiselect') {
+        var checks = document.querySelectorAll('.ms-check-' + f.key + ':checked');
+        data[f.key] = Array.prototype.slice.call(checks).map(function (c) { return c.value; }).join(',');
+      } else {
+        var el = document.getElementById('field-' + f.key);
+        data[f.key] = el ? el.value : '';
+      }
+    });
+
+    uploadChain.then(function () {
+      if (CURRENT_EDIT) return gsRun('api_adminUpdateRecord', TOKEN, sheetName, CURRENT_EDIT.id, data);
+      return gsRun('api_adminAddRecord', TOKEN, sheetName, data);
+    }).then(function () {
+      closeModal(); showToast('บันทึกสำเร็จ'); loadListView(sheetName);
+    }).catch(function (err) {
+      showToast(err.message, true); saveBtn.textContent = 'บันทึก'; saveBtn.disabled = false;
+    });
+  }
+
+  // ---------------- แกลเลอรี่ภาพ: ปุ่มซิงค์จาก Drive + สร้างโฟลเดอร์อัลบั้ม (ตารางใช้ระบบทั่วไปร่วมกับเมนูอื่น) ----------------
+  function syncGalleryFromDrive() {
+    showToast('กำลังซิงค์ข้อมูลจาก Drive...');
+    gsRun('api_adminSyncGalleryFromDrive', TOKEN).then(function (res) {
+      showToast('ซิงค์สำเร็จ (' + res.count + ' อัลบั้ม)');
+      loadListView('Gallery');
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function openGalleryRootFolder() {
+    gsRun('api_adminGetGalleryRootUrl', TOKEN).then(function (res) { window.open(res.url, '_blank'); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+
+  function showCreateGalleryFolderForm() {
+    document.getElementById('modal-box').innerHTML = '<h3>สร้างโฟลเดอร์อัลบั้มใหม่ใน Drive</h3>' +
+      '<div class="form-group"><label>ชื่ออัลบั้ม (แนะนำขึ้นต้นด้วยวันที่ เช่น 2569-09-12 ชื่อกิจกรรม)</label>' +
+      '<input class="form-control" id="new-gallery-folder-name" placeholder="2569-09-12 ค่ายวิทยาศาสตร์"></div>' +
+      '<div style="font-size:12.5px;color:var(--text-light);margin-bottom:10px;">วางรูปภาพในโฟลเดอร์นี้ แล้วกลับมากด "ซิงค์จาก Drive" เพื่อให้ขึ้นบนเว็บไซต์</div>' +
+      '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">ยกเลิก</button>' +
+      '<button class="btn btn-accent" onclick="submitNewGalleryFolder()">สร้างโฟลเดอร์</button></div>';
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+
+  function submitNewGalleryFolder() {
+    var name = document.getElementById('new-gallery-folder-name').value.trim();
+    if (!name) { showToast('กรุณาระบุชื่ออัลบั้ม', true); return; }
+    gsRun('api_adminCreateAlbum', TOKEN, name).then(function (res) {
+      closeModal();
+      showToast('สร้างโฟลเดอร์สำเร็จ — วางรูปภาพแล้วกด "ซิงค์จาก Drive"');
+      window.open(res.folderUrl, '_blank');
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  // ---------------- ข้อความติดต่อ ----------------
+  function loadContactMessages() {
+    gsRun('api_getContactMessages', TOKEN).then(function (rows) {
+      var html = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">ข้อความติดต่อ</h2></div>';
+      if (!rows.length) {
+        html += '<div class="empty-state" style="background:#fff;border-radius:10px;padding:40px;">ยังไม่มีข้อความติดต่อเข้ามา</div>';
+      } else {
+        html += '<div class="table-wrap"><table class="admin-table"><thead><tr><th>ชื่อ</th><th>หัวข้อ</th><th>วันที่ส่ง</th><th>สถานะ</th><th style="width:160px;">จัดการ</th></tr></thead><tbody>';
+        rows.forEach(function (r) {
+          html += '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.subject || '-') + '</td><td>' + esc(r.submitted_at) + '</td>' +
+            '<td><span class="status-pill status-' + esc(r.status) + '">' + esc(r.status) + '</span></td>' +
+            '<td><button class="btn btn-sm btn-outline" onclick=\'viewMessage(' + JSON.stringify(r).replace(/'/g, "&#39;") + ')\'>ดู</button> ' +
+            '<button class="btn btn-sm btn-danger" onclick="deleteMessage(\'' + r.id + '\')">ลบ</button></td></tr>';
+        });
+        html += '</tbody></table></div>';
+      }
+      document.getElementById('admin-body').innerHTML = html;
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function viewMessage(r) {
+    document.getElementById('modal-box').innerHTML =
+      '<h3>ข้อความจาก ' + esc(r.name) + '</h3>' +
+      '<p><b>อีเมล:</b> ' + esc(r.email || '-') + ' &nbsp; <b>เบอร์โทร:</b> ' + esc(r.phone || '-') + '</p>' +
+      '<p><b>หัวข้อ:</b> ' + esc(r.subject || '-') + '</p>' +
+      '<p style="white-space:pre-wrap;background:#f4f7f9;padding:14px;border-radius:8px;">' + esc(r.message) + '</p>' +
+      '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">ปิด</button>' +
+      '<button class="btn btn-accent" onclick="markRead(\'' + r.id + '\')">ทำเครื่องหมายว่าอ่านแล้ว</button></div>';
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+  function markRead(id) {
+    gsRun('api_markMessageRead', TOKEN, id).then(function () { closeModal(); loadContactMessages(); });
+  }
+  function deleteMessage(id) {
+    if (!confirm('ยืนยันการลบข้อความนี้?')) return;
+    gsRun('api_deleteMessage', TOKEN, id).then(function () { showToast('ลบสำเร็จ'); loadContactMessages(); });
+  }
+
+  // ---------------- ตั้งค่าเว็บไซต์ ----------------
+  var CONFIG_FIELDS = [
+    { key: 'site_name', label: 'ชื่อกลุ่มสาระ/เว็บไซต์' },
+    { key: 'school_name', label: 'ชื่อโรงเรียน' },
+    { key: 'site_description', label: 'คำอธิบายสั้นๆ', type: 'textarea' },
+    { key: 'logo_url', label: 'โลโก้', type: 'image', folder: 'Other' },
+    { key: 'primary_color', label: 'โทนสีหลักของเว็บไซต์', type: 'color' },
+    { key: 'address', label: 'ที่อยู่', type: 'textarea' },
+    { key: 'phone', label: 'เบอร์โทรศัพท์' },
+    { key: 'email', label: 'อีเมล' },
+    { key: 'facebook_url', label: 'ลิงก์ Facebook' },
+    { key: 'line_id', label: 'LINE ID' }
+  ];
+  function loadSiteConfig() {
+    if (CURRENT_ROLE !== 'super_admin') {
+      document.getElementById('admin-body').innerHTML = '<div class="empty-state" style="background:#fff;border-radius:10px;padding:24px;font-size:13.5px;">การตั้งค่าเว็บไซต์เป็นสิทธิ์เฉพาะ Super Admin เท่านั้น</div>';
+      return;
+    }
+    gsRun('api_getSiteConfig').then(function (cfg) {
+      var html = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">ตั้งค่าเว็บไซต์</h2></div><div style="max-width:560px;">';
+      CONFIG_FIELDS.forEach(function (f) {
+        var val = cfg[f.key] || '';
+        html += '<div class="form-group"><label>' + f.label + '</label>';
+        if (f.type === 'textarea') {
+          html += '<textarea class="form-control" id="cfg-' + f.key + '">' + esc(val) + '</textarea>';
+        } else if (f.type === 'color') {
+          html += '<input type="color" class="form-control" id="cfg-' + f.key + '" value="' + esc(val || '#0d5c8c') + '" style="height:44px;padding:4px;cursor:pointer;">' +
+            '<div style="font-size:12.5px;color:var(--text-light);margin-top:4px;">สีนี้จะใช้กับหัวเว็บไซต์ ปุ่ม และลิงก์ต่างๆ ทั่วทั้งเว็บ</div>';
+        } else if (f.type === 'image') {
+          html += '<input type="file" class="form-control" accept="image/*" onchange="handleFileSelect(this,\'' + f.key + '\',\'' + f.folder + '\')">' +
+            '<div id="preview-' + f.key + '">' + (val ? '<img class="thumb-preview" src="' + esc(val) + '">' : '') + '</div>' +
+            '<input type="hidden" id="cfg-' + f.key + '" value="' + esc(val) + '">';
+        } else {
+          html += '<input class="form-control" id="cfg-' + f.key + '" value="' + esc(val) + '">';
+        }
+        html += '</div>';
+      });
+      html += '<button class="btn btn-accent" onclick="saveSiteConfig()">บันทึกการตั้งค่า</button></div>';
+      document.getElementById('admin-body').innerHTML = html;
+      PENDING_UPLOADS = {};
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function saveSiteConfig() {
+    var data = {};
+    var chain = Promise.resolve();
+    CONFIG_FIELDS.forEach(function (f) {
+      if (f.type === 'image' && PENDING_UPLOADS[f.key]) {
+        chain = chain.then(function () {
+          return PENDING_UPLOADS[f.key].then(function (pu) {
+            return gsRun('api_uploadFile', TOKEN, pu.base64, pu.name, pu.type, pu.folder).then(function (res) { data[f.key] = res.url; });
+          });
+        });
+      } else {
+        var el = document.getElementById('cfg-' + f.key);
+        data[f.key] = el ? el.value : '';
+      }
+    });
+    chain.then(function () { return gsRun('api_adminUpdateConfig', TOKEN, data); })
+      .then(function () { showToast('บันทึกการตั้งค่าสำเร็จ'); PENDING_UPLOADS = {}; })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+
+  // ---------------- นำเข้าตารางสอน (เฉพาะ Super Admin) ----------------
+  function loadScheduleImport() {
+    var body = document.getElementById('admin-body');
+    if (CURRENT_ROLE !== 'super_admin') {
+      body.innerHTML = '<div class="empty-state" style="background:#fff;border-radius:10px;padding:24px;font-size:13.5px;">การนำเข้าตารางสอนเป็นสิทธิ์เฉพาะ Super Admin เท่านั้น</div>';
+      return;
+    }
+    gsRun('api_adminGetScheduleSettings', TOKEN).then(function (st) {
+      body.innerHTML = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">นำเข้าตารางสอน</h2></div>' +
+        '<div class="detail-box" style="max-width:760px;">' +
+        '<div class="form-group"><label>ลิงก์ Google Sheet "แบบตรวจสอบตารางสอน"</label>' +
+        '<input class="form-control" id="sch-link" placeholder="https://docs.google.com/spreadsheets/d/.../edit" value="' + esc(st.link) + '">' +
+        '<div style="font-size:12.5px;color:var(--text-light);margin-top:4px;">วางลิงก์ใหม่ทุกครั้งที่อัปเดตข้อมูลการสอน ไฟล์ต้องมีชีต "แบบตรวจสอบตารางสอน" และ "สรุปคาบสอน" และบัญชีเจ้าของเว็บแอปต้องเปิดไฟล์ได้</div></div>' +
+        '<div class="form-group"><label>ภาคเรียน (เว้นว่างได้ — ระบบอ่านจากหัวไฟล์ให้อัตโนมัติ)</label>' +
+        '<input class="form-control" id="sch-term" placeholder="เช่น 2/2569" style="max-width:200px;"></div>' +
+        '<button class="btn btn-accent" id="sch-sync-btn" onclick="importSchedule()">📥 นำเข้าตารางสอน</button>' +
+        '<div style="margin-top:12px;font-size:13.5px;color:var(--text-light);">นำเข้าล่าสุด: <b id="sch-last">' + esc(st.lastSync || 'ยังไม่เคย') + '</b> · ข้อมูลในระบบ <b id="sch-count">' + st.rowCount + '</b> รายการ</div>' +
+        '<div style="margin-top:6px;font-size:12.5px;color:var(--text-light);">การนำเข้าจะแทนที่เฉพาะภาคเรียนในไฟล์นั้น ภาคเรียนอื่น (อดีต/อนาคต) ยังอยู่ครบ และจับคู่ครูกับบุคลากรด้วยชื่อ-นามสกุล</div>' +
+        '<div id="sch-result" style="margin-top:16px;"></div>' +
+        '<h3 style="margin:22px 0 8px;color:var(--primary-dark);">ภาคเรียนที่มีในระบบ</h3><div id="sch-terms">' + renderScheduleTerms(st.terms) + '</div></div>' +
+        timetablePanelHtml();
+      refreshTimetableTerms();
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function renderScheduleTerms(terms) {
+    if (!terms || !terms.length) return '<div class="empty-state">ยังไม่มีข้อมูล</div>';
+    return '<table class="admin-table"><thead><tr><th>ภาคเรียน</th><th>รายการ</th><th>นำเข้าล่าสุด</th><th></th></tr></thead><tbody>' +
+      terms.map(function (t) {
+        return '<tr><td>' + esc(t.term) + '</td><td>' + t.count + '</td><td>' + esc(String(t.synced).substring(0, 16)) +
+          '</td><td><button class="btn btn-outline" onclick="deleteScheduleTerm(\'' + esc(t.term) + '\')">ลบ</button></td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function refreshScheduleTerms() {
+    gsRun('api_adminGetScheduleSettings', TOKEN).then(function (st) {
+      document.getElementById('sch-terms').innerHTML = renderScheduleTerms(st.terms);
+      document.getElementById('sch-count').textContent = st.rowCount;
+    });
+  }
+  function deleteScheduleTerm(term) {
+    if (!confirm('ลบตารางสอนของภาคเรียน ' + term + ' ทั้งหมด?')) return;
+    gsRun('api_adminDeleteScheduleTerm', TOKEN, term).then(function (r) { showToast('ลบแล้ว ' + r.deleted + ' รายการ'); refreshScheduleTerms(); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+  function importSchedule() {
+    var btn = document.getElementById('sch-sync-btn');
+    btn.disabled = true; btn.textContent = 'กำลังนำเข้า...';
+    gsRun('api_adminImportTeachingSchedule', TOKEN, document.getElementById('sch-link').value, document.getElementById('sch-term').value)
+      .then(function (r) {
+        var html = '<div style="background:#e8f5e9;border-radius:8px;padding:12px;font-size:13.5px;">✅ ภาคเรียน <b>' + esc(r.term) + '</b> — นำเข้า <b>' + r.imported +
+          '</b> รายการ (บุคลากรที่จับคู่ได้ ' + r.staffMatched + ' คน)</div>';
+        if (r.unmatched.length) {
+          html += '<div style="background:#fff3e0;border-radius:8px;padding:12px;margin-top:10px;font-size:13.5px;"><b>จับคู่ชื่อไม่ได้ (ไม่ได้นำเข้า):</b><ul style="margin:6px 0 0 18px;">' +
+            r.unmatched.map(function (u) { return '<li>' + esc(u.name) + ' (' + u.count + ' รายการ)</li>'; }).join('') +
+            '</ul><div style="margin-top:6px;color:var(--text-light);">ตรวจสอบว่าชื่อ-นามสกุลในเมนูบุคลากรสะกดตรงกับในไฟล์ตารางสอน แล้วนำเข้าอีกครั้ง</div></div>';
+        }
+        document.getElementById('sch-result').innerHTML = html;
+        document.getElementById('sch-last').textContent = r.lastSync;
+        refreshScheduleTerms();
+      })
+      .catch(function (err) { showToast(err.message, true); })
+      .then(function () { btn.disabled = false; btn.textContent = '📥 นำเข้าตารางสอน'; });
+  }
+
+  // ---------------- ตารางสอนรายบุคคล: ตัดภาพจากไฟล์ PDF ตารางสอนของโรงเรียน (Super Admin) ----------------
+
+  // ==SUB_START==
+  // ---------------- จัดสอนแทน (Admin / Super Admin) ----------------
+  var SUB = { date: '', term: '', data: null, history: null };
+  var SUB_LEAVE_TYPES = ['ลาป่วย', 'ลากิจ', 'ลาพักผ่อน', 'ไปราชการ', 'อื่นๆ'];
+  var SUB_DAYS = ['', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
+
+  function localDateStr(d) {
+    d = d || new Date();
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  }
+  function subThaiDate(str) {
+    var p = String(str).split('-');
+    var months = ['', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    return Number(p[2]) + ' ' + months[Number(p[1])] + ' ' + (Number(p[0]) + 543);
+  }
+
+  function loadSubstitute() {
+    SUB.date = SUB.date || localDateStr(); SUB.history = null;
+    var body = document.getElementById('admin-body');
+    body.innerHTML = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">🔄 จัดสอนแทน</h2></div>' +
+      '<div class="detail-box" style="margin-bottom:16px;"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">' +
+      '<div class="form-group" style="margin:0;"><label>วันที่ (ค่าเริ่มต้น = วันนี้ เลือกย้อนหลัง/ล่วงหน้าเพื่อทดสอบได้)</label><input type="date" class="form-control" id="sub-date" value="' + SUB.date + '" onchange="subChangeDate()"></div>' +
+      '<div class="form-group" style="margin:0;"><label>ภาคเรียนของตารางสอน</label><select class="form-control" id="sub-term" onchange="subChangeTerm()"><option>กำลังโหลด...</option></select></div>' +
+      '<button class="btn btn-outline" onclick="subToday()">วันนี้</button>' +
+      '</div><div id="sub-dayinfo" style="margin-top:10px;font-size:13.5px;color:var(--text-light);"></div></div>' +
+      '<div id="sub-times"></div><div id="sub-leave-form"></div><div id="sub-plan"></div><div id="sub-history"></div>';
+    subReload();
+  }
+  function subToday() { SUB.date = localDateStr(); document.getElementById('sub-date').value = SUB.date; SUB.term = ''; subReload(); }
+  function subChangeDate() { SUB.date = document.getElementById('sub-date').value || localDateStr(); SUB.term = ''; subReload(); }
+  function subChangeTerm() { SUB.term = document.getElementById('sub-term').value; subReload(); }
+
+  function subReload() {
+    return gsRun('api_adminSubGetData', TOKEN, SUB.date, SUB.term).then(function (d) {
+      SUB.data = d; SUB.term = d.term;
+      var sel = document.getElementById('sub-term');
+      if (!sel) return;
+      var terms = d.terms.length ? d.terms : [d.term];
+      sel.innerHTML = terms.map(function (t) { return '<option value="' + esc(t) + '"' + (t === d.term ? ' selected' : '') + '>ภาคเรียน ' + esc(t) + '</option>'; }).join('');
+      var info = d.dow >= 1 && d.dow <= 5 ? 'วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date) : 'วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date) + ' — วันหยุดสุดสัปดาห์ ไม่มีคาบสอน';
+      if (!d.terms.length) info += ' · ⚠️ ยังไม่มีข้อมูลตารางสอนรายบุคคล (ให้ Super Admin นำเข้าที่เมนู "นำเข้าตารางสอน" ก่อน)';
+      document.getElementById('sub-dayinfo').innerHTML = esc(info);
+      subRenderTimes(); subRenderLeaveForm(); subRenderPlan();
+      if (!SUB.history) subLoadHistory();
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+
+
+  function subPT(p) {
+    var t = (SUB.data && SUB.data.periodTimes || []).filter(function (x) { return x.p === Number(p); })[0];
+    return t ? t.start + '–' + t.end : '';
+  }
+  function subPLabel(p) { var t = subPT(p); return 'คาบ ' + p + (t ? ' (' + t + ')' : ''); }
+
+  function subRenderTimes() {
+    var d = SUB.data, isSuper = CURRENT_ROLE === 'super_admin';
+    var rows = '';
+    for (var i = 1; i <= 10; i++) {
+      var t = (d.periodTimes || []).filter(function (x) { return x.p === i; })[0] || { start: '', end: '' };
+      rows += '<tr><td>คาบ ' + i + '</td><td><input type="time" class="form-control" id="pt-s-' + i + '" value="' + esc(t.start) + '"' + (isSuper ? '' : ' disabled') + '></td>' +
+        '<td><input type="time" class="form-control" id="pt-e-' + i + '" value="' + esc(t.end) + '"' + (isSuper ? '' : ' disabled') + '></td></tr>';
+    }
+    var configured = (d.periodTimes || []).length;
+    document.getElementById('sub-times').innerHTML = '<details class="detail-box" style="margin-bottom:16px;"' + (configured ? '' : ' open') + '>' +
+      '<summary style="cursor:pointer;font-weight:600;color:var(--primary-dark);">⏰ เวลาแต่ละคาบ ' + (configured ? '(ตั้งค่าแล้ว ' + configured + ' คาบ)' : '(ยังไม่ได้ตั้งค่า)') + '</summary>' +
+      (isSuper ?
+        '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin:12px 0;">' +
+        '<div class="form-group" style="margin:0;"><label>คาบ 1 เริ่ม</label><input type="time" class="form-control" id="pt-gen-start" value="08:30"></div>' +
+        '<div class="form-group" style="margin:0;"><label>นาทีต่อคาบ</label><input type="number" class="form-control" id="pt-gen-len" value="50" min="10" max="120" style="width:100px;"></div>' +
+        '<div class="form-group" style="margin:0;"><label>พักหลังคาบที่</label><input type="number" class="form-control" id="pt-gen-brk" value="4" min="0" max="9" style="width:100px;"></div>' +
+        '<div class="form-group" style="margin:0;"><label>พักกี่นาที</label><input type="number" class="form-control" id="pt-gen-brklen" value="50" min="0" max="120" style="width:100px;"></div>' +
+        '<button class="btn btn-outline" onclick="subGenTimes()">สร้างเวลาอัตโนมัติ</button></div>' : '<div style="margin:10px 0;font-size:13px;color:var(--text-light);">เฉพาะ Super Admin เท่านั้นที่แก้ไขได้</div>') +
+      '<table class="admin-table" style="max-width:420px;"><thead><tr><th>คาบ</th><th>เริ่ม</th><th>สิ้นสุด</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+      (isSuper ? '<div style="margin-top:10px;"><button class="btn btn-accent" id="pt-save-btn" onclick="subSaveTimes()">บันทึกเวลาคาบ</button> ' +
+        '<span style="font-size:12.5px;color:var(--text-light);">เว้นว่างคาบที่ไม่ใช้ได้ · แก้เวลาแล้วใช้กับทุกวัน/ทุกภาคเรียน</span></div>' : '') + '</details>';
+  }
+  function subToMin(v) { var p = v.split(':'); return Number(p[0]) * 60 + Number(p[1]); }
+  function subFromMin(m) { var h = Math.floor(m / 60), mm = m % 60; return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm; }
+  function subGenTimes() {
+    var st = document.getElementById('pt-gen-start').value; if (!st) { showToast('กรุณาระบุเวลาเริ่มคาบ 1', true); return; }
+    var len = Number(document.getElementById('pt-gen-len').value) || 50, brk = Number(document.getElementById('pt-gen-brk').value) || 0, brkLen = Number(document.getElementById('pt-gen-brklen').value) || 0;
+    var m = subToMin(st);
+    for (var i = 1; i <= 10; i++) {
+      document.getElementById('pt-s-' + i).value = subFromMin(m);
+      m += len;
+      document.getElementById('pt-e-' + i).value = subFromMin(m);
+      if (i === brk) m += brkLen;
+    }
+    showToast('สร้างเวลาแล้ว — ตรวจสอบ/แก้ไข แล้วกด "บันทึกเวลาคาบ"');
+  }
+  function subSaveTimes() {
+    var times = [];
+    for (var i = 1; i <= 10; i++) times.push({ p: i, start: document.getElementById('pt-s-' + i).value, end: document.getElementById('pt-e-' + i).value });
+    var btn = document.getElementById('pt-save-btn'); btn.disabled = true;
+    gsRun('api_adminSubSavePeriodTimes', TOKEN, JSON.stringify(times)).then(function () { showToast('บันทึกเวลาคาบแล้ว'); SUB.history = null; return subReload(); })
+      .catch(function (err) { showToast(err.message, true); })
+      .then(function () { var b = document.getElementById('pt-save-btn'); if (b) b.disabled = false; });
+  }
+
+  function subSlotHtml(it) {
+    var l1 = [it.subject_code, it.subject_name].filter(Boolean).join(' ');
+    var l2 = it.class_room || '';
+    var l3 = it.place ? 'ห้อง ' + it.place : '';
+    var other = it.label || '';
+    var html = '';
+    if (l1) html += '<div>' + esc(l1) + '</div>';
+    if (l2) html += '<div>' + esc(l2) + '</div>';
+    if (l3) html += '<div style="font-size:12px;color:var(--text-light);">' + esc(l3) + '</div>';
+    if (other) html += '<div style="font-size:12.5px;">' + esc(other) + '</div>';
+    return html || '-';
+  }
+  function subSlotText(it) { return [it.subject_code, it.class_room, it.place ? 'ห้อง ' + it.place : '', it.label].filter(Boolean).join(' '); }
+
+  function subRenderLeaveForm() {
+    var d = SUB.data;
+    var periodOpts = function (sel) { var h = ''; for (var i = 1; i <= 10; i++) h += '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + subPLabel(i) + '</option>'; return h; };
+    document.getElementById('sub-leave-form').innerHTML = '<div class="detail-box" style="margin-bottom:16px;">' +
+      '<h3 style="margin:0 0 10px;color:var(--primary-dark);">บันทึกการลา / ไปราชการ</h3>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">' +
+      '<div class="form-group" style="margin:0;min-width:220px;"><label>ครู</label><select class="form-control" id="lv-staff">' +
+      d.staff.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-group" style="margin:0;"><label>ประเภท</label><select class="form-control" id="lv-type">' +
+      SUB_LEAVE_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></div>' +
+      '<div class="form-group" style="margin:0;"><label>ตั้งแต่วันที่</label><input type="date" class="form-control" id="lv-from" value="' + SUB.date + '"></div>' +
+      '<div class="form-group" style="margin:0;"><label>ถึงวันที่</label><input type="date" class="form-control" id="lv-to" value="' + SUB.date + '"></div>' +
+      '<div class="form-group" style="margin:0;"><label>คาบเริ่ม</label><select class="form-control" id="lv-pf">' + periodOpts(1) + '</select></div>' +
+      '<div class="form-group" style="margin:0;"><label>คาบสุดท้าย</label><select class="form-control" id="lv-pt">' + periodOpts(10) + '</select></div>' +
+      '<div class="form-group" style="margin:0;flex:1;min-width:160px;"><label>เหตุผล/หมายเหตุ</label><input class="form-control" id="lv-reason"></div>' +
+      '<button class="btn btn-accent" id="lv-btn" onclick="subAddLeave()">+ บันทึกการลา</button></div>' +
+      '<div style="font-size:12.5px;color:var(--text-light);margin-top:6px;">ลาทั้งวันให้คงคาบ 1–10 · ข้อมูลการลาเห็นเฉพาะผู้ดูแลระบบ ไม่แสดงในหน้าเว็บสาธารณะ</div>' +
+      (d.leaves.length ? '<div style="margin-top:12px;"><b>รายการลา/ไปราชการของวันนี้ที่เลือก</b><div class="sub-scroll"><table class="admin-table" style="margin-top:6px;"><thead><tr><th>ครู</th><th>ประเภท</th><th>ช่วงวันที่</th><th>คาบ</th><th>เหตุผล</th><th></th></tr></thead><tbody>' +
+        d.leaves.map(function (l) {
+          return '<tr><td>' + esc(l.name) + '</td><td>' + esc(l.leave_type) + '</td><td>' + subThaiDate(l.date_from) + (l.date_to !== l.date_from ? ' – ' + subThaiDate(l.date_to) : '') +
+            '</td><td>' + l.period_from + '–' + l.period_to + '</td><td>' + esc(l.reason || '') + '</td><td><button class="btn btn-sm btn-danger" onclick="subDeleteLeave(\'' + esc(l.id) + '\')">ลบ</button></td></tr>';
+        }).join('') + '</tbody></table></div></div>' : '') + '</div>';
+  }
+  function subAddLeave() {
+    var btn = document.getElementById('lv-btn'); btn.disabled = true;
+    gsRun('api_adminSubAddLeave', TOKEN, document.getElementById('lv-staff').value, document.getElementById('lv-from').value, document.getElementById('lv-to').value,
+      document.getElementById('lv-type').value, document.getElementById('lv-pf').value, document.getElementById('lv-pt').value, document.getElementById('lv-reason').value)
+      .then(function () { showToast('บันทึกการลาแล้ว'); return subReload(); })
+      .catch(function (err) { showToast(err.message, true); })
+      .then(function () { var b = document.getElementById('lv-btn'); if (b) b.disabled = false; });
+  }
+  function subDeleteLeave(id) {
+    if (!confirm('ลบรายการลานี้ (และการจัดสอนแทนที่เกี่ยวข้องทั้งหมด)?')) return;
+    gsRun('api_adminSubDeleteLeave', TOKEN, id).then(function () { showToast('ลบแล้ว'); SUB.history = null; return subReload(); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+
+  function subRenderPlan() {
+    var d = SUB.data, box = document.getElementById('sub-plan');
+    var items = d.items;
+    var pending = items.filter(function (x) { return !x.sub; }).length;
+    var html = '<div class="detail-box" style="margin-bottom:16px;"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">' +
+      '<h3 style="margin:0;color:var(--primary-dark);">คาบที่ต้องจัดสอนแทน (' + items.length + ' คาบ · ยังไม่จัด ' + pending + ')</h3><div>' +
+      (pending ? '<button class="btn btn-outline" id="sub-auto-btn" onclick="subAutoAll()">⚡ เลือกอันดับ 1 ให้ทุกคาบที่ยังไม่จัด</button> ' : '') +
+      (items.length ? '<button class="btn btn-outline" onclick="subCopySummary()">📋 คัดลอกสรุป</button>' : '') + '</div></div>';
+    if (d.noTimetable.length) {
+      html += '<div style="margin-top:10px;padding:10px 12px;background:#fff7e0;border-radius:8px;font-size:13.5px;">⚠️ ไม่พบข้อมูลตารางสอนในภาคเรียนนี้ของ: <b>' + d.noTimetable.map(function (x) { return esc(x.name); }).join(', ') + '</b> (ระบบไม่ทราบว่ามีคาบสอนหรือไม่)</div>';
+    }
+    if (!items.length) {
+      html += '<div class="empty-state" style="margin-top:10px;">' + (d.leaves.length ? 'ผู้ลาในวันนี้ไม่มีคาบสอนในช่วงที่ลา' : (d.dow > 5 ? 'วันหยุดสุดสัปดาห์' : 'ยังไม่มีผู้ลาในวันนี้ — บันทึกการลาด้านบน ระบบจะเสนอรายชื่อครูสอนแทนให้เลือก')) + '</div>';
+    } else {
+      html += '<div class="sub-list">';
+      items.forEach(function (it, i) {
+        var who = '';
+        if (it.sub) {
+          who = (it.sub.status === 'none' ? '<span class="badge">ไม่ต้องจัดสอนแทน</span>' : '<b style="color:#1b7a3a;">✔ ' + esc(it.sub.name) + '</b>') +
+            (it.sub.note ? ' <span style="color:var(--text-light);font-size:12.5px;">(' + esc(it.sub.note) + ')</span>' : '') +
+            ' <button class="btn btn-sm btn-outline" onclick="subClear(\'' + esc(it.sub.id) + '\')">เปลี่ยน/ยกเลิก</button>';
+        } else if (!it.candidates.length) {
+          who = '<span style="color:#b3261e;">ไม่มีครูว่างในคาบนี้</span> <button class="btn btn-sm btn-outline" onclick="subAssign(' + i + ',\'NONE\')">ไม่ต้องจัด</button>';
+        } else {
+          who = '<select class="form-control sub-sel" id="sub-sel-' + i + '">' +
+            it.candidates.map(function (c, k) {
+              return '<option value="' + esc(c.staff_id) + '">' + (k === 0 ? '⭐ ' : '') + esc(c.name) + ' — สอนแทนสะสม ' + c.subCount + ' คาบ' + (c.todaySub ? ' · วันนี้สอนแทนแล้ว ' + c.todaySub : '') + ' · วันนี้สอน ' + c.dayLoad + ' คาบ' + (c.near ? ' · มีสอนคาบติดกัน' : '') + '</option>';
+            }).join('') + '</select> <button class="btn btn-sm btn-accent" onclick="subAssignSel(' + i + ')">บันทึก</button> ' +
+            '<button class="btn btn-sm btn-outline" onclick="subAssign(' + i + ',\'NONE\')">ไม่ต้องจัด</button>';
+        }
+        html += '<div class="sub-item">' +
+          '<div class="sub-col-period"><b>คาบ ' + it.period + '</b>' + (subPT(it.period) ? '<div class="sub-muted">' + subPT(it.period) + '</div>' : '') + '</div>' +
+          '<div class="sub-col-teacher">' + esc(it.name) + '<div class="sub-muted">' + esc(it.leave_type || '') + '</div></div>' +
+          '<div class="sub-col-slot">' + subSlotHtml(it) + '</div>' +
+          '<div class="sub-col-act">' + who + '</div></div>';
+      });
+      html += '</div><div style="font-size:12.5px;color:var(--text-light);margin-top:8px;">รายชื่อเรียงใหม่ทุกครั้งที่บันทึก โดยเอาครูที่สอนแทนสะสมน้อยที่สุด (รวมที่จัดไปแล้วในวันนี้) ขึ้นก่อนเพื่อกระจายภาระ และกรองเฉพาะครูที่ว่างตามตารางสอน ไม่ลา/ไปราชการ และยังไม่ได้รับสอนแทนคาบเดียวกัน</div>';
+    }
+    box.innerHTML = html + '</div>';
+  }
+
+  function subAssignSel(i) { subAssign(i, document.getElementById('sub-sel-' + i).value); }
+  function subAssign(i, staffId) {
+    var it = SUB.data.items[i];
+    return gsRun('api_adminSubAssign', TOKEN, it.leave_id, SUB.date, SUB.term, it.period, staffId, '')
+      .then(function () { showToast('บันทึกแล้ว'); SUB.history = null; return subReload(); })
+      .catch(function (err) { showToast(err.message, true); return subReload(); });
+  }
+  function subClear(id) {
+    gsRun('api_adminSubClear', TOKEN, id).then(function () { SUB.history = null; return subReload(); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+  function subAutoAll() {
+    if (!confirm('ให้ระบบเลือกครูอันดับ 1 ให้ทุกคาบที่ยังไม่จัด? (แก้ไขภายหลังได้)')) return;
+    var btn = document.getElementById('sub-auto-btn'); if (btn) { btn.disabled = true; btn.textContent = 'กำลังจัด...'; }
+    var guard = 0, done = 0;
+    function step() {
+      var d = SUB.data;
+      var idx = -1;
+      for (var k = 0; k < d.items.length; k++) { if (!d.items[k].sub && d.items[k].candidates.length) { idx = k; break; } }
+      if (idx < 0 || guard++ > 60) { showToast('จัดอัตโนมัติ ' + done + ' คาบ'); SUB.history = null; return subReload(); }
+      var it = d.items[idx];
+      return gsRun('api_adminSubAssign', TOKEN, it.leave_id, SUB.date, SUB.term, it.period, it.candidates[0].staff_id, 'จัดอัตโนมัติ')
+        .then(function () { done++; return subReload(); }).then(step);
+    }
+    step().catch(function (err) { showToast(err.message, true); subReload(); });
+  }
+  function subCopySummary() {
+    var d = SUB.data, lines = ['สรุปการจัดสอนแทน วัน' + SUB_DAYS[d.dow] + 'ที่ ' + subThaiDate(d.date)];
+    d.items.forEach(function (it) {
+      lines.push(subPLabel(it.period) + ' ' + it.name + (subSlotText(it) ? ' (' + subSlotText(it) + ')' : '') + ' → ' + (it.sub ? (it.sub.status === 'none' ? 'ไม่ต้องจัดสอนแทน' : it.sub.name) : 'ยังไม่จัด'));
+    });
+    var text = lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { showToast('คัดลอกแล้ว'); }, function () { prompt('คัดลอกข้อความ', text); });
+    else prompt('คัดลอกข้อความ', text);
+  }
+
+  function subLoadHistory() {
+    var to = localDateStr(), fromD = new Date(); fromD.setDate(fromD.getDate() - 30);
+    SUB.history = { from: localDateStr(fromD), to: to };
+    gsRun('api_adminSubHistory', TOKEN, SUB.history.from, SUB.history.to).then(function (h) {
+      var box = document.getElementById('sub-history'); if (!box) return;
+      box.innerHTML = '<div class="detail-box"><h3 style="margin:0 0 8px;color:var(--primary-dark);">ประวัติการสอนแทน 30 วันล่าสุด</h3>' +
+        (h.counts.length ? '<div style="margin-bottom:10px;font-size:13.5px;">' + h.counts.map(function (c) { return '<span class="badge" style="margin-right:6px;">' + esc(c.name) + ' · ' + c.count + ' คาบ</span>'; }).join('') + '</div>' : '') +
+        (h.rows.length ? '<div class="sub-scroll"><table class="admin-table"><thead><tr><th>วันที่</th><th>คาบ</th><th>ครูผู้ลา</th><th>วิชา/ห้อง</th><th>ครูสอนแทน</th></tr></thead><tbody>' +
+          h.rows.map(function (r) { return '<tr><td>' + subThaiDate(r.date) + '</td><td>' + subPLabel(r.period) + '</td><td>' + esc(r.absent) + '</td><td>' + esc(r.label || '-') + '</td><td>' + (r.status === 'none' ? 'ไม่ต้องจัด' : esc(r.substitute)) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+          : '<div class="empty-state">ยังไม่มีประวัติ</div>') + '</div>';
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  // ==SUB_END==
+
+  // ==TT_START==
+  // ---- อ่านรหัสวิชา/ชั้นห้องที่ฟอนต์ไม่มีรหัสยูนิโค้ด ด้วยการเทียบรูปร่างตัวเลขกับตัวเลขที่อ่านได้ในหน้าเดียวกัน ----
+  var TT_DG = { W: 12, H: 16, maxDist: 0.6, scale: 8 };
+  function ttGlyphVector(ctx, cw, ch, x0, y0, x1, y1) {
+    x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+    x1 = Math.min(cw, Math.ceil(x1)); y1 = Math.min(ch, Math.ceil(y1));
+    var w = x1 - x0, h = y1 - y0;
+    if (w < 3 || h < 3) return null;
+    var d = ctx.getImageData(x0, y0, w, h).data;
+    var minX = w, maxX = -1, minY = h, maxY = -1, i, x, y;
+    var rowInk = new Int32Array(h), colInk = new Int32Array(w);
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { i = (y * w + x) * 4; if ((d[i] + d[i + 1] + d[i + 2]) / 3 < 140) { rowInk[y]++; colInk[x]++; } }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = (y * w + x) * 4;
+      if (rowInk[y] >= 0.95 * w || colInk[x] >= 0.95 * h) { d[i] = d[i + 1] = d[i + 2] = 255; continue; } // ตัดเส้นตาราง
+      if ((d[i] + d[i + 1] + d[i + 2]) / 3 < 140) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
+    if (maxX < 0) return null;
+    var bw = maxX - minX + 1, bh = maxY - minY + 1;
+    var W = TT_DG.W, H = TT_DG.H, sc = H / bh, offX = (W - bw * sc) / 2;
+    var vec = new Float32Array(W * H), norm = 0, tx, ty;
+    for (ty = 0; ty < H; ty++) {
+      var ya = minY + ty / sc, yb = minY + (ty + 1) / sc;
+      for (tx = 0; tx < W; tx++) {
+        var xa = minX + (tx - offX) / sc, xb = minX + (tx + 1 - offX) / sc;
+        if (xb <= minX || xa >= maxX + 1) continue;
+        var sx0 = Math.max(minX, Math.floor(xa)), sx1 = Math.min(maxX, Math.max(sx0, Math.ceil(xb) - 1));
+        var sy0 = Math.max(minY, Math.floor(ya)), sy1 = Math.min(maxY, Math.max(sy0, Math.ceil(yb) - 1));
+        var sum = 0, n = 0;
+        for (y = sy0; y <= sy1; y++) for (x = sx0; x <= sx1; x++) { i = (y * w + x) * 4; sum += 1 - ((d[i] + d[i + 1] + d[i + 2]) / 3) / 255; n++; }
+        var v = n ? sum / n : 0;
+        vec[ty * W + tx] = v; norm += v * v;
+      }
+    }
+    norm = Math.sqrt(norm) || 1;
+    for (i = 0; i < vec.length; i++) vec[i] /= norm;
+    return vec;
+  }
+  function ttVecDist(a, b) { var s = 0; for (var i = 0; i < a.length; i++) { var d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); }
+
+  // เดินตาม operator list ของหน้า -> รายการชุดอักษร (run) พร้อมตำแหน่งของแต่ละ glyph (หน่วย user space, y ขึ้นบน)
+  function ttGlyphRuns(pdfjs, ops) {
+    var O = pdfjs.OPS, st = [], ctm = [1, 0, 0, 1, 0, 0], tm = [1, 0, 0, 1, 0, 0], tlm = [1, 0, 0, 1, 0, 0];
+    var fs = 1, font = null, cs = 0, ws = 0, hs = 1, lead = 0, rise = 0, runs = [];
+    function mul(a, b) { return [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]]; }
+    function show(arr) {
+      var run = { font: font, glyphs: [] };
+      arr.forEach(function (g) {
+        if (typeof g === 'number') { tm = mul([1, 0, 0, 1, -g / 1000 * fs * hs, 0], tm); return; }
+        var m = mul(tm, ctm);
+        var sy = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+        run.glyphs.push({ g: g, x: m[4], y: m[5] + rise * sy, fs: fs * sy, w: (g.width || 0) / 1000 * fs * Math.sqrt(m[0] * m[0] + m[1] * m[1]) * hs });
+        var tx = ((g.width || 0) / 1000 * fs + cs + (g.isSpace ? ws : 0)) * hs;
+        tm = mul([1, 0, 0, 1, tx, 0], tm);
+      });
+      runs.push(run);
+    }
+    for (var i = 0; i < ops.fnArray.length; i++) {
+      var fn = ops.fnArray[i], a = ops.argsArray[i];
+      switch (fn) {
+        case O.save: st.push({ ctm: ctm.slice(), fs: fs, font: font, cs: cs, ws: ws, hs: hs, lead: lead, rise: rise }); break;
+        case O.restore: var s = st.pop(); if (s) { ctm = s.ctm; fs = s.fs; font = s.font; cs = s.cs; ws = s.ws; hs = s.hs; lead = s.lead; rise = s.rise; } break;
+        case O.transform: ctm = mul(a, ctm); break;
+        case O.paintFormXObjectBegin: st.push({ ctm: ctm.slice(), fs: fs, font: font, cs: cs, ws: ws, hs: hs, lead: lead, rise: rise }); if (a && a[0]) ctm = mul(a[0], ctm); break;
+        case O.paintFormXObjectEnd: var s2 = st.pop(); if (s2) { ctm = s2.ctm; fs = s2.fs; font = s2.font; cs = s2.cs; ws = s2.ws; hs = s2.hs; lead = s2.lead; rise = s2.rise; } break;
+        case O.beginText: tm = [1, 0, 0, 1, 0, 0]; tlm = [1, 0, 0, 1, 0, 0]; break;
+        case O.setFont: font = a[0]; fs = a[1]; break;
+        case O.setCharSpacing: cs = a[0]; break;
+        case O.setWordSpacing: ws = a[0]; break;
+        case O.setHScale: hs = a[0] / 100; break;
+        case O.setLeading: lead = a[0]; break;
+        case O.setTextRise: rise = a[0]; break;
+        case O.moveText: tlm = mul([1, 0, 0, 1, a[0], a[1]], tlm); tm = tlm.slice(); break;
+        case O.setLeadingMoveText: lead = -a[1]; tlm = mul([1, 0, 0, 1, a[0], a[1]], tlm); tm = tlm.slice(); break;
+        case O.setTextMatrix: tm = a.slice(); tlm = a.slice(); break;
+        case O.nextLine: tlm = mul([1, 0, 0, 1, 0, -lead], tlm); tm = tlm.slice(); break;
+        case O.showText: case O.showSpacedText: show(a[0]); break;
+        case O.nextLineShowText: tlm = mul([1, 0, 0, 1, 0, -lead], tlm); tm = tlm.slice(); show(a[0]); break;
+        case O.nextLineSetSpacingShowText: ws = a[0]; cs = a[1]; tlm = mul([1, 0, 0, 1, 0, -lead], tlm); tm = tlm.slice(); show(a[2]); break;
+      }
+    }
+    return runs;
+  }
+
+  // คืนรายการ item (รูปแบบเดียวกับ getTextContent) ของชุดอักษรที่มีตัวเลขซึ่งอ่านด้วยยูนิโค้ดไม่ได้ แต่ถอดรหัสจากรูปร่างได้
+  function ttRecoverDigitRuns(pdfjs, page) {
+    return page.getOperatorList().then(function (ops) {
+      var runs = ttGlyphRuns(pdfjs, ops), S = TT_DG.scale;
+      var vp = page.getViewport({ scale: S });
+      var big = document.createElement('canvas'); big.width = Math.ceil(vp.width); big.height = Math.ceil(vp.height);
+      var ctx = big.getContext('2d', { willReadFrequently: true });
+      return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () { return { runs: runs, S: S, vp: vp, ctx: ctx, big: big }; });
+    }).then(function (o) {
+      var runs = o.runs, S = o.S, vp = o.vp, ctx = o.ctx, canvas = o.big;
+      function rect(gl) {
+        var p = vp.convertToViewportPoint(gl.x, gl.y);
+        return ttGlyphVector(ctx, canvas.width, canvas.height, p[0] - 0.5, p[1] - 0.8 * gl.fs * S, p[0] + gl.w * S + 0.5, p[1] + 0.08 * gl.fs * S);
+      }
+      function isUnmapped(g) { var u = g.unicode; return u === undefined || u === '' || u === '\u0000' || /^[\u0000-\u001f]$/.test(u) && !g.isSpace; }
+      var refs = [], classes = {};
+      runs.forEach(function (run) {
+        run.glyphs.forEach(function (gl) {
+          var g = gl.g;
+          if (/^[0-9]$/.test(g.unicode || '')) { var v = rect(gl); if (v) refs.push({ ch: g.unicode, v: v }); }
+          else if (isUnmapped(g) && !g.isSpace) {
+            var key = run.font + '|' + g.originalCharCode;
+            var c = classes[key] || (classes[key] = { vecs: [], n: 0 });
+            c.n++;
+            if (c.vecs.length < 6) { var v2 = rect(gl); if (v2) c.vecs.push(v2); }
+          }
+        });
+      });
+      var map = {};
+      Object.keys(classes).forEach(function (key) {
+        var votes = {}, best = null;
+        classes[key].vecs.forEach(function (v) {
+          var bd = 1e9, bc = '';
+          refs.forEach(function (r) { var d = ttVecDist(v, r.v); if (d < bd) { bd = d; bc = r.ch; } });
+          if (bd <= TT_DG.maxDist) votes[bc] = (votes[bc] || 0) + 1;
+        });
+        Object.keys(votes).forEach(function (ch) { if (!best || votes[ch] > votes[best]) best = ch; });
+        map[key] = best || '';
+      });
+      var items = [];
+      runs.forEach(function (run) {
+        var cur = null;
+        function flush() { if (cur && cur.rec) items.push({ str: cur.s, rec: true, width: cur.endX - cur.x, transform: [1, 0, 0, 1, cur.x, cur.y] }); cur = null; }
+        run.glyphs.forEach(function (gl) {
+          var g = gl.g, ch, un = isUnmapped(g) && !g.isSpace;
+          if (un) { ch = map[run.font + '|' + g.originalCharCode] || '\u0000'; }
+          else ch = (g.unicode || '').replace(/\u0000/g, '');
+          if (g.isSpace || ch === ' ' || (cur && (gl.x - cur.endX > 0.15 * gl.fs || gl.x - cur.endX < -0.2 * gl.fs || Math.abs(gl.y - cur.y) > 0.3 * gl.fs))) flush();
+          if (g.isSpace || ch === ' ') return;
+          if (!cur) cur = { s: '', x: gl.x, y: gl.y, endX: gl.x, rec: false };
+          cur.s += ch; cur.endX = gl.x + gl.w;
+          if (un && map[run.font + '|' + g.originalCharCode]) cur.rec = true;
+        });
+        flush();
+      });
+      return { items: items, map: map, refCount: refs.length };
+    });
+  }
+
+  var PDFJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  var TT_SCALE = 4;                 // ความละเอียดภาพ (4 = ประมาณ 288 dpi)
+  var TT_FRAME = { leftX: 41.5, rightX: 313.5, width: 247.5, topOffset: 11.2, height: 163.5 }; // หน่วย pt ของหน้า A4 (กรอบตารางแต่ละใบ)
+
+  function ttNorm(s) {
+    return String(s || '').replace(/\u0000/g, '').replace(/[（(].*?[)）]/g, '')
+      .replace(/[ัิ-ฺ็-๎]/g, '')  // ตัดสระบน/ล่าง วรรณยุกต์ (ไฟล์ PDF มักทำตัวอักษรเหล่านี้หาย)
+      .replace(/ำ/g, 'า').replace(/[\s.]/g, '').toLowerCase();
+  }
+
+  function ttLoadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = PDFJS_BASE + 'pdf.min.js';
+      sc.onload = function () {
+        try {
+          var workerBlob = new Blob(['importScripts("' + PDFJS_BASE + 'pdf.worker.min.js");'], { type: 'text/javascript' });
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(workerBlob);
+        } catch (e) {}
+        resolve(window.pdfjsLib);
+      };
+      sc.onerror = function () { reject(new Error('โหลดตัวอ่าน PDF (pdf.js) ไม่สำเร็จ — ตรวจสอบอินเทอร์เน็ต')); };
+      document.head.appendChild(sc);
+    });
+  }
+
+  // หาชื่อเจ้าของตารางของแต่ละใบในหน้า (บรรทัดหัวตารางที่มีคำว่า "ภาคเรียน") — ข้ามตารางห้องเรียน/ตารางนักเรียน
+  function ttPageTitles(textContent) {
+    var out = [];
+    textContent.items.forEach(function (it) {
+      var t = String(it.str || '').replace(/\u0000/g, '');
+      if (t.indexOf('ภาคเรียน') === -1 || t.indexOf('ปิดภาคเรียน') !== -1 || it.transform[5] < 100) return;
+      var name = t.substring(0, t.indexOf('ภาคเรียน')).replace(/^\s*\d{3,4}\s+/, '').replace(/\s+/g, ' ').trim();
+      if (!name || /^(นักเรียน|ห้อง)/.test(name)) return;
+      out.push({ name: name, x: it.transform[4], y: it.transform[5] });
+    });
+    return out;
+  }
+
+  function ttCropRegion(canvas, viewportScale, pageW, pageH, title) {
+    var f = TT_FRAME;
+    var x0 = (title.x < pageW / 2) ? f.leftX : f.rightX;
+    var y0 = (pageH - title.y) - f.topOffset;
+    var c = document.createElement('canvas');
+    c.width = Math.round(f.width * viewportScale);
+    c.height = Math.round(f.height * viewportScale);
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(canvas, Math.round(x0 * viewportScale), Math.round(y0 * viewportScale), c.width, c.height, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.88);
+  }
+
+  function ttDetectTerm(textContent) {
+    var all = textContent.items.map(function (i) { return String(i.str).replace(/\u0000/g, ''); }).join('').replace(/\s+/g, ' ');
+    var m = all.match(/ภาคเรียนที่\s*(\d)\s*ปีการศึกษา\s*(\d{4})/);
+    return m ? m[1] + '/' + m[2] : '';
+  }
+
+  // ตำแหน่งช่องคาบในตาราง (หน่วย pt เทียบกับกรอบตาราง) — ใช้เก็บว่าครูมีสอน/ภารกิจ คาบใด วันใด เป็นฐานสำหรับระบบจัดสอนแทนในอนาคต
+  var TT_GRID = { leftLine: { left: 43.0, right: 315.0 }, periodX0: 18.5, periodW: 22.5, periods: 10,
+    dayBounds: [28, 53.5, 80.5, 107, 133, 161], frameTopFromBaseline: 10.7 };
+
+  // อ่านช่องคาบของตารางหนึ่งใบ -> [{day:1-5 (จ-ศ), period:1-10, label, place}] เฉพาะช่องที่มีข้อความ
+  // หมายเหตุ: ฟอนต์ใน PDF ทำให้ตัวเลขรหัสวิชา/ห้องบางส่วนอ่านไม่ได้ จึงเก็บเฉพาะ "ช่องที่มีภารกิจ" + ข้อความที่อ่านได้ (เช่น ชุมนุม, PLC) + เลขห้องประชุม/ห้องเรียนที่อ่านได้
+  var TT_CODE_RE = /[ก-ลวศษสหฬอฮ]\d{5}/g;
+  var TT_CLASS_RE = /(?:AI)?(?:จม|สก|สบ|สว|สน|ช|ม)\.\d+(?:\/\d+)?(?:IE)?|^\d+\/\d+$/g;
+  function ttUniq(arr) { var seen = {}; return arr.filter(function (x) { if (seen[x]) return false; seen[x] = true; return true; }); }
+  function ttExtractSlots(textContent, title, pageW, pageH) {
+    var g = TT_GRID;
+    var frameLeft = title.x < pageW / 2 ? g.leftLine.left : g.leftLine.right;
+    var top = (pageH - title.y) - g.frameTopFromBaseline;
+    var cells = {};
+    function locate(cx0, y0) {
+      var cx = cx0 - frameLeft, yRel = (pageH - y0) - top;
+      var col = Math.floor((cx - g.periodX0) / g.periodW);
+      if (col < 0 || col >= g.periods) return null;
+      for (var i = 0; i < 5; i++) {
+        if (yRel >= g.dayBounds[i] && yRel < g.dayBounds[i + 1]) {
+          var key = i + ',' + col;
+          return cells[key] || (cells[key] = { day: i + 1, period: col + 1, parts: [], place: '', codes: [], classes: [] });
+        }
+      }
+      return null;
+    }
+    textContent.items.forEach(function (it) {
+      var raw = String(it.str || '');
+      if (!raw.trim()) return;
+      var c = locate(it.transform[4] + (it.width || 0) / 2, it.transform[5]);
+      if (!c) return;
+      var yRel = (pageH - it.transform[5]) - top;
+      var t = raw.replace(/\u0000/g, '').trim();
+      if (/^\d{3}$/.test(t)) c.place = t;
+      else if (!/^ม\./.test(t) && (/[ก-๙]{3,}/.test(t) || /[A-Za-z]{3,}/.test(t))) c.parts.push({ y: yRel, x: it.transform[4], t: t });
+    });
+    // ตัวเลขที่ถอดรหัสจากรูปร่างอักษร: บรรทัดที่ 1 = รหัสวิชา, บรรทัดที่ 2 = ชั้น/ห้อง
+    (textContent.recItems || []).forEach(function (it) {
+      var c = locate(it.transform[4] + (it.width || 0) / 2, it.transform[5]);
+      if (!c) return;
+      var s = String(it.str).replace(/\u0000/g, '');
+      (s.match(TT_CODE_RE) || []).forEach(function (m) { c.codes.push(m); });
+      var rest = s.replace(TT_CODE_RE, ' ');
+      (rest.match(TT_CLASS_RE) || []).forEach(function (m) { c.classes.push(/^\d+\/\d+$/.test(m) ? 'ม.' + m : m); });
+    });
+    return Object.keys(cells).map(function (k) {
+      var c = cells[k];
+      c.parts.sort(function (a, b) { return (a.y - b.y) || (a.x - b.x); });
+      return { day: c.day, period: c.period, label: c.parts.map(function (p) { return p.t; }).join(' '), place: c.place,
+        subject_code: ttUniq(c.codes).join(', '), class_room: ttUniq(c.classes).join(', ') };
+    }).sort(function (a, b) { return (a.day - b.day) || (a.period - b.period); });
+  }
+
+  // ความคล้ายของชื่อ (0-1) — ใช้เสนอ "ใช่บุคคลเดียวกันหรือไม่" เมื่อชื่อในไฟล์สะกดต่างจากเมนูบุคลากรเล็กน้อย
+  function ttLev(a, b) {
+    var m = a.length, n = b.length, d = [], i, j;
+    for (i = 0; i <= m; i++) { d[i] = [i]; }
+    for (j = 1; j <= n; j++) d[0][j] = j;
+    for (i = 1; i <= m; i++) for (j = 1; j <= n; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+    return d[m][n];
+  }
+  function ttSimilarity(nameA, nameB) {
+    var a = ttNorm(nameA), b = ttNorm(nameB);
+    var len = Math.max(a.length, b.length);
+    return len ? 1 - ttLev(a, b) / len : 0;
+  }
+  var TT_SIMILAR_MIN = 0.8;
+  // ==TT_END==
+
+  function timetablePanelHtml() {
+    return '<div class="detail-box" style="max-width:760px;margin-top:24px;">' +
+      '<h3 style="margin-top:0;color:var(--primary-dark);">ตารางสอนรายบุคคล (ภาพจากไฟล์ PDF ตารางสอนโรงเรียน)</h3>' +
+      '<div style="font-size:13px;color:var(--text-light);margin-bottom:10px;">เลือกไฟล์ PDF ตารางสอน ระบบจะตัดเฉพาะตารางของบุคลากรที่มีชื่อตรงกับเมนูบุคลากร แล้วนำไปแสดงในโปรไฟล์ — ทำงานในเบราว์เซอร์ของท่าน (ไฟล์ PDF ไม่ถูกอัปโหลด มีเฉพาะภาพที่ตัดแล้ว) ส่งซ้ำได้ จะแทนที่ภาพเดิมของภาคเรียนนั้น</div>' +
+      '<div class="form-group"><label>ไฟล์ PDF ตารางสอน</label><input type="file" class="form-control" id="tt-file" accept="application/pdf"></div>' +
+      '<div class="form-group"><label>ภาคเรียน (เว้นว่างได้ — อ่านจากหน้าแรกของไฟล์)</label><input class="form-control" id="tt-term" placeholder="เช่น 1/2569" style="max-width:200px;"></div>' +
+      '<button class="btn btn-accent" id="tt-btn" onclick="runTimetableImport()">✂️ ตัดตารางและนำเข้า</button>' +
+      '<div id="tt-progress" style="margin-top:12px;font-size:13.5px;color:var(--text-light);"></div><div id="tt-result"></div><div id="tt-pending"></div>' +
+      '<h4 style="margin:18px 0 8px;color:var(--primary-dark);">ภาคเรียนที่มีภาพตารางสอน</h4><div id="tt-terms"></div></div>';
+  }
+
+  function refreshTimetableTerms() {
+    gsRun('api_adminListTimetables', TOKEN).then(function (rows) {
+      var map = {};
+      rows.forEach(function (r) { map[r.term] = (map[r.term] || 0) + 1; });
+      var terms = Object.keys(map).sort().reverse();
+      var el = document.getElementById('tt-terms');
+      if (!el) return;
+      el.innerHTML = terms.length ? '<table class="admin-table"><thead><tr><th>ภาคเรียน</th><th>จำนวนภาพ</th><th></th></tr></thead><tbody>' +
+        terms.map(function (t) { return '<tr><td>' + esc(t) + '</td><td>' + map[t] + '</td><td><button class="btn btn-outline" onclick="deleteTimetableTerm(\'' + esc(t) + '\')">ลบ</button></td></tr>'; }).join('') +
+        '</tbody></table>' : '<div class="empty-state">ยังไม่มีภาพตารางสอน</div>';
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function deleteTimetableTerm(term) {
+    if (!confirm('ลบภาพตารางสอนของภาคเรียน ' + term + ' ทั้งหมด?')) return;
+    gsRun('api_adminDeleteTimetableTerm', TOKEN, term).then(function (r) { showToast('ลบแล้ว ' + r.deleted + ' ภาพ'); refreshTimetableTerms(); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+
+  var TT_CTX = { term: '', pending: [] };
+
+  function ttRenderPageCanvas(pdf, pageNo) {
+    return pdf.getPage(pageNo).then(function (page) {
+      var vp1 = page.getViewport({ scale: 1 });
+      var vp = page.getViewport({ scale: TT_SCALE });
+      var canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+      return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise.then(function () {
+        return page.getTextContent().then(function (tc) {
+          // ถอดรหัสวิชา/ชั้นห้อง (ฟอนต์ของไฟล์ไม่มีรหัสยูนิโค้ดของตัวเลขกลุ่มนี้) — ถ้าทำไม่ได้ให้ข้ามไป ภาพและสถานที่ยังนำเข้าได้ตามปกติ
+          return ttRecoverDigitRuns(window.pdfjsLib, page).then(function (rec) { tc.recItems = rec.items; return tc; }, function () { tc.recItems = []; return tc; })
+            .then(function (tc2) { return { canvas: canvas, vp1: vp1, tc: tc2 }; });
+        });
+      });
+    });
+  }
+
+  function runTimetableImport() {
+    var fileInput = document.getElementById('tt-file');
+    var file = fileInput.files && fileInput.files[0];
+    if (!file) { showToast('กรุณาเลือกไฟล์ PDF', true); return; }
+    var btn = document.getElementById('tt-btn'), prog = document.getElementById('tt-progress'), result = document.getElementById('tt-result');
+    btn.disabled = true; result.innerHTML = ''; document.getElementById('tt-pending').innerHTML = '';
+    var uploaded = [], foundIds = {}, failed = [], unmatchedTitles = [], pdfRef = null, slotStat = { total: 0, code: 0 };
+    var term = document.getElementById('tt-term').value.trim();
+    TT_CTX = { term: '', pending: [] };
+
+    new Promise(function (resolve) { ensureStaffCache(resolve); })
+      .then(function () { return gsRun('api_adminListTimetableAliases', TOKEN); })
+      .then(function (aliases) { TT_CTX.aliases = aliases; prog.textContent = 'กำลังโหลดตัวอ่าน PDF...'; return ttLoadPdfJs(); })
+      .then(function (pdfjs) {
+        prog.textContent = 'กำลังอ่านไฟล์...';
+        return file.arrayBuffer().then(function (buf) { return pdfjs.getDocument({ data: new Uint8Array(buf) }).promise; });
+      })
+      .then(function (pdf) {
+        pdfRef = pdf;
+        var staffById = {}, staffIndex = {};
+        STAFF_CACHE.forEach(function (st) { staffById[st.id] = st; var k = ttNorm(st.full_name); if (k && !staffIndex[k]) staffIndex[k] = st; });
+        (TT_CTX.aliases || []).forEach(function (al) { var st = staffById[al.staff_id]; var k = ttNorm(al.alias_name); if (st && k) staffIndex[k] = st; }); // ชื่อที่เคยยืนยันแล้ว
+        var chain = Promise.resolve();
+        chain = chain.then(function () {
+          if (term) return;
+          return pdf.getPage(1).then(function (p1) { return p1.getTextContent(); }).then(function (tc) { term = ttDetectTerm(tc); });
+        }).then(function () {
+          if (!term) throw new Error('อ่านภาคเรียนจากไฟล์ไม่ได้ — กรุณากรอกภาคเรียน (เช่น 1/2569) แล้วลองใหม่');
+          TT_CTX.term = term;
+        });
+        for (var n = 1; n <= pdf.numPages; n++) {
+          (function (pageNo) {
+            chain = chain.then(function () {
+              prog.textContent = 'กำลังตรวจหน้า ' + pageNo + ' / ' + pdf.numPages + ' (พบแล้ว ' + uploaded.length + ' คน)';
+              return pdf.getPage(pageNo).then(function (page) {
+                return page.getTextContent().then(function (tc) {
+                  var titles = ttPageTitles(tc);
+                  var hits = [];
+                  titles.forEach(function (t) {
+                    var st = staffIndex[ttNorm(t.name)];
+                    if (st && !foundIds[st.id]) { t.staff = st; hits.push(t); foundIds[st.id] = true; }
+                    else if (!st) unmatchedTitles.push({ name: t.name, page: pageNo, x: t.x, y: t.y });
+                  });
+                  if (!hits.length) return;
+                  return ttRenderPageCanvas(pdf, pageNo).then(function (r) {
+                    var up = Promise.resolve();
+                    hits.forEach(function (t) {
+                      up = up.then(function () {
+                        var dataUrl = ttCropRegion(r.canvas, TT_SCALE, r.vp1.width, r.vp1.height, t);
+                        var slots = ttExtractSlots(r.tc, t, r.vp1.width, r.vp1.height);
+                        slotStat.total += slots.length; slotStat.code += slots.filter(function (x) { return x.subject_code; }).length;
+                        return gsRun('api_adminSaveTimetable', TOKEN, t.staff.id, term, dataUrl, String(pageNo), JSON.stringify(slots))
+                          .then(function () { uploaded.push((t.staff.prefix || '') + t.staff.full_name); })
+                          .catch(function (err) { failed.push(t.staff.full_name + ': ' + err.message); });
+                      });
+                    });
+                    return up;
+                  });
+                });
+              });
+            });
+          })(n);
+        }
+        return chain;
+      })
+      .then(function () {
+        // บุคลากรที่ยังไม่พบ -> เสนอชื่อในไฟล์ที่ใกล้เคียง ให้ Super Admin ยืนยันว่าใช่บุคคลเดียวกันหรือไม่
+        prog.textContent = 'กำลังตรวจชื่อที่สะกดต่างกัน...';
+        var missing = STAFF_CACHE.filter(function (st) { return st.status !== 'inactive' && !foundIds[st.id]; });
+        var pairs = [];
+        missing.forEach(function (st) {
+          unmatchedTitles.forEach(function (t) {
+            var sc = ttSimilarity(st.full_name, t.name);
+            if (sc >= TT_SIMILAR_MIN) pairs.push({ staff: st, title: t, score: sc });
+          });
+        });
+        pairs.sort(function (a, b) { return b.score - a.score; });
+        var usedStaff = {}, usedTitle = {}, chosen = [];
+        pairs.forEach(function (p) {
+          var tk = p.title.page + ':' + p.title.x + ':' + p.title.y;
+          if (usedStaff[p.staff.id] || usedTitle[tk]) return;
+          usedStaff[p.staff.id] = true; usedTitle[tk] = true; chosen.push(p);
+        });
+        var chain = Promise.resolve();
+        chosen.forEach(function (p) {
+          chain = chain.then(function () {
+            return ttRenderPageCanvas(pdfRef, p.title.page).then(function (r) {
+              TT_CTX.pending.push({ staff: p.staff, pdfName: p.title.name, page: p.title.page, state: 'pending',
+                dataUrl: ttCropRegion(r.canvas, TT_SCALE, r.vp1.width, r.vp1.height, p.title),
+                slots: ttExtractSlots(r.tc, p.title, r.vp1.width, r.vp1.height) });
+            });
+          });
+        });
+        return chain.then(function () { return missing.filter(function (st) { return !usedStaff[st.id]; }); });
+      })
+      .then(function (stillMissing) {
+        prog.textContent = '';
+        var html = '<div style="background:#e8f5e9;border-radius:8px;padding:12px;font-size:13.5px;">✅ ภาคเรียน <b>' + esc(term) + '</b> — นำเข้าภาพตารางสอน <b>' + uploaded.length + '</b> คน (ชื่อตรงกัน) · อ่านรหัสวิชาได้ ' + slotStat.code + ' จาก ' + slotStat.total + ' ช่องคาบ</div>';
+        if (failed.length) html += '<div style="background:#ffebee;border-radius:8px;padding:12px;margin-top:10px;font-size:13.5px;"><b>บันทึกไม่สำเร็จ:</b><ul style="margin:6px 0 0 18px;">' + failed.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+        if (stillMissing.length) html += '<div style="background:#fff3e0;border-radius:8px;padding:12px;margin-top:10px;font-size:13.5px;"><b>บุคลากรที่ไม่พบตารางในไฟล์ (' + stillMissing.length + ' คน):</b><div style="margin-top:6px;">' +
+          stillMissing.map(function (st) { return esc((st.prefix || '') + st.full_name); }).join(', ') +
+          '</div><div style="margin-top:6px;color:var(--text-light);">อาจไม่มีชื่อในไฟล์นี้ หรือสะกดต่างกันมาก — แก้ชื่อในเมนูบุคลากรให้ตรงกับไฟล์แล้วนำเข้าใหม่</div></div>';
+        result.innerHTML = html;
+        renderTtPending();
+        refreshTimetableTerms();
+      })
+      .catch(function (err) { prog.textContent = ''; showToast(err.message, true); })
+      .then(function () { btn.disabled = false; });
+  }
+
+  // รายการชื่อที่ "คล้ายกัน" รอ Super Admin ยืนยัน
+  function renderTtPending() {
+    var el = document.getElementById('tt-pending');
+    var list = TT_CTX.pending;
+    if (!list.length) { el.innerHTML = ''; return; }
+    var waiting = list.filter(function (p) { return p.state === 'pending'; }).length;
+    var html = '<div style="background:#e3f2fd;border-radius:8px;padding:12px;margin-top:10px;font-size:13.5px;"><b>ชื่อในไฟล์สะกดต่างจากในระบบ — ใช่บุคคลเดียวกันหรือไม่?</b>' +
+      '<div style="color:var(--text-light);margin-top:4px;">ถ้าใช่ ระบบจะบันทึกตารางให้ทันที และจำชื่อนี้ไว้ ครั้งต่อไปจะจับคู่ให้อัตโนมัติ</div>' +
+      (waiting > 1 ? '<button class="btn btn-accent" style="margin-top:8px;" onclick="ttConfirmAll()">✅ ใช่ทั้งหมด (' + waiting + ' รายการ)</button>' : '') + '</div>';
+    html += list.map(function (p, i) {
+      var st = p.state === 'done' ? '<span style="color:#2e7d32;font-weight:600;">✅ บันทึกแล้ว</span>' :
+        p.state === 'rejected' ? '<span style="color:var(--text-light);">ไม่ใช่ — ข้ามแล้ว</span>' :
+        p.state === 'saving' ? 'กำลังบันทึก...' :
+        '<button class="btn btn-accent btn-sm" onclick="ttConfirm(' + i + ')">✅ ใช่ บันทึก</button> <button class="btn btn-outline btn-sm" onclick="ttReject(' + i + ')">❌ ไม่ใช่</button>';
+      return '<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #e3e8ee;border-radius:10px;padding:10px;margin-top:10px;">' +
+        '<img src="' + p.dataUrl + '" style="width:200px;border-radius:6px;border:1px solid #e3e8ee;">' +
+        '<div style="flex:1;min-width:200px;font-size:14px;">ในไฟล์ PDF: <b>' + esc(p.pdfName) + '</b> (หน้า ' + p.page + ')<br>ในระบบ: <b>' + esc((p.staff.prefix || '') + p.staff.full_name) + '</b>' +
+        '<div style="margin-top:8px;">' + st + '</div></div></div>';
+    }).join('');
+    el.innerHTML = html;
+  }
+  function ttConfirm(i) {
+    var p = TT_CTX.pending[i];
+    if (!p || p.state !== 'pending') return Promise.resolve();
+    p.state = 'saving'; renderTtPending();
+    return gsRun('api_adminSaveTimetable', TOKEN, p.staff.id, TT_CTX.term, p.dataUrl, String(p.page), JSON.stringify(p.slots))
+      .then(function () { return gsRun('api_adminAddTimetableAlias', TOKEN, p.staff.id, p.pdfName); })
+      .then(function () { p.state = 'done'; p.dataUrl = p.dataUrl; renderTtPending(); refreshTimetableTerms(); })
+      .catch(function (err) { p.state = 'pending'; renderTtPending(); showToast(err.message, true); });
+  }
+  function ttReject(i) { var p = TT_CTX.pending[i]; if (p && p.state === 'pending') { p.state = 'rejected'; renderTtPending(); } }
+  function ttConfirmAll() {
+    var chain = Promise.resolve();
+    TT_CTX.pending.forEach(function (p, i) { if (p.state === 'pending') chain = chain.then(function () { return ttConfirm(i); }); });
+  }
+
+  // ---------------- บัญชีผู้ใช้งาน ----------------
+  function refreshDevices() {
+    gsRun('api_adminListDevices', TOKEN, CURRENT_ROLE === 'super_admin').then(function (rows) {
+      var box = document.getElementById('device-list');
+      if (!box) { if ((refreshDevices.tries = (refreshDevices.tries || 0) + 1) < 8) setTimeout(refreshDevices, 400); return; }
+      refreshDevices.tries = 0;
+      var su = CURRENT_ROLE === 'super_admin';
+      box.innerHTML = rows.length ? '<table class="admin-table"><thead><tr>' + (su ? '<th>บัญชี</th>' : '') + '<th>อุปกรณ์</th><th>เพิ่มเมื่อ</th><th>ใช้ล่าสุด</th><th></th></tr></thead><tbody>' +
+        rows.map(function (d) {
+          return '<tr>' + (su ? '<td>' + esc(d.username) + '</td>' : '') + '<td>' + esc(d.name) + (d.current ? ' <span class="status-pill status-published">เครื่องนี้</span>' : '') + '</td><td>' +
+            esc(String(d.created_at).substring(0, 16).replace('T', ' ')) + '</td><td>' + esc(String(d.last_used).substring(0, 16).replace('T', ' ')) +
+            '</td><td><button class="btn btn-sm btn-danger" data-id="' + esc(d.id) + '" data-cur="' + (d.current ? '1' : '') + '" onclick="revokeDevice(this.dataset.id, this.dataset.cur)">' + (d.current ? 'ออกจากระบบ' : 'เพิกถอน') + '</button></td></tr>';
+        }).join('') + '</tbody></table>' : '<div class="empty-state">ยังไม่มีอุปกรณ์ที่จดจำไว้</div>';
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function revokeDevice(id, isCurrent) {
+    if (!confirm(isCurrent ? 'ออกจากระบบเครื่องนี้?' : 'เพิกถอนอุปกรณ์นี้ (เครื่องนั้นต้องใส่รหัสผ่านใหม่)?')) return;
+    if (isCurrent) { doLogout(); return; }
+    gsRun('api_adminRevokeDevice', TOKEN, id).then(function () { showToast('เพิกถอนแล้ว'); refreshDevices(); }).catch(function (err) { showToast(err.message, true); });
+  }
+
+  function loadAccountPage() {
+    var html = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">บัญชีผู้ใช้งาน</h2></div>';
+    html += '<div class="detail-box" style="max-width:480px;margin-bottom:24px;"><h3 style="margin-top:0;">เปลี่ยนรหัสผ่านของฉัน</h3>' +
+      '<div class="form-group"><label>รหัสผ่านเดิม</label><input type="password" class="form-control" id="old-pass"></div>' +
+      '<div class="form-group"><label>รหัสผ่านใหม่</label><input type="password" class="form-control" id="new-pass"></div>' +
+      '<button class="btn btn-accent" onclick="changeMyPassword()">เปลี่ยนรหัสผ่าน</button>' +
+      '<div id="pass-msg" style="margin-top:10px;font-size:13px;"></div></div>';
+
+    html += '<div class="detail-box" style="margin-bottom:24px;"><h3 style="margin-top:0;">อุปกรณ์ที่จดจำไว้</h3>' +
+      '<div style="font-size:13px;color:var(--text-light);margin-bottom:8px;">บัญชีหนึ่งเข้าใช้งานได้พร้อมกันสูงสุด 3 เครื่อง เครื่องที่จดจำไว้จะเข้าได้โดยไม่ต้องใส่รหัสผ่าน จนกว่าจะกดออกจากระบบหรือเพิกถอนที่นี่ · การเปลี่ยนรหัสผ่านจะออกจากระบบอุปกรณ์อื่นทั้งหมด</div>' +
+      '<div id="device-list"><div class="loading-box">กำลังโหลด...</div></div></div>';
+    setTimeout(refreshDevices, 0);
+    if (CURRENT_ROLE !== 'super_admin') {
+      html += '<div class="empty-state" style="background:#fff;border-radius:10px;padding:24px;font-size:13.5px;">การจัดการบัญชีแอดมิน (เพิ่ม/ลบบัญชี) เป็นสิทธิ์เฉพาะ Super Admin เท่านั้น</div>';
+      document.getElementById('admin-body').innerHTML = html;
+      return;
+    }
+
+    gsRun('api_getAdminList', TOKEN).then(function (admins) {
+      html += '<div class="toolbar-row"><h3 style="margin:0;">บัญชีแอดมินทั้งหมด</h3><button class="btn btn-accent btn-sm" onclick="showAddAdminForm()">+ เพิ่มบัญชีแอดมิน</button></div>';
+      html += '<div class="table-wrap"><table class="admin-table"><thead><tr><th>ชื่อผู้ใช้งาน</th><th>ชื่อ-นามสกุล</th><th>สิทธิ์</th><th>เข้าสู่ระบบล่าสุด</th><th style="width:80px;">จัดการ</th></tr></thead><tbody>';
+      admins.forEach(function (a) {
+        var roleLabel = a.role === 'super_admin' ? '<span class="status-pill status-published">Super Admin</span>' : '<span class="status-pill status-draft">Admin</span>';
+        html += '<tr><td>' + esc(a.username) + '</td><td>' + esc(a.full_name) + '</td><td>' + roleLabel + '</td><td>' + esc(a.last_login || '-') + '</td>' +
+          '<td><button class="btn btn-sm btn-danger" onclick="removeAdmin(\'' + a.id + '\')">ลบ</button></td></tr>';
+      });
+      html += '</tbody></table></div>';
+      document.getElementById('admin-body').innerHTML = html;
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function changeMyPassword() {
+    var oldP = document.getElementById('old-pass').value, newP = document.getElementById('new-pass').value;
+    if (!oldP || !newP) { document.getElementById('pass-msg').textContent = 'กรุณากรอกให้ครบ'; return; }
+    gsRun('api_changePassword', TOKEN, oldP, newP).then(function (res) {
+      document.getElementById('pass-msg').textContent = res.success ? 'เปลี่ยนรหัสผ่านสำเร็จ' : res.message;
+      document.getElementById('pass-msg').style.color = res.success ? 'var(--accent-dark)' : 'var(--danger)';
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function showAddAdminForm() {
+    document.getElementById('modal-box').innerHTML = '<h3>เพิ่มบัญชีแอดมิน</h3>' +
+      '<div class="form-group"><label>ชื่อผู้ใช้งาน</label><input class="form-control" id="new-admin-user"></div>' +
+      '<div class="form-group"><label>รหัสผ่าน</label><input class="form-control" id="new-admin-pass"></div>' +
+      '<div class="form-group"><label>ชื่อ-นามสกุล</label><input class="form-control" id="new-admin-name"></div>' +
+      '<div class="form-group"><label>สิทธิ์</label><select class="form-control" id="new-admin-role">' +
+      '<option value="admin">Admin (จัดการเนื้อหาทั่วไป)</option>' +
+      '<option value="super_admin">Super Admin (จัดการบัญชีผู้ใช้งาน + ตั้งค่าเว็บไซต์ได้ด้วย)</option>' +
+      '</select></div>' +
+      '<div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">ยกเลิก</button>' +
+      '<button class="btn btn-accent" onclick="submitNewAdmin()">บันทึก</button></div>';
+    document.getElementById('modal-overlay').classList.add('open');
+  }
+  function submitNewAdmin() {
+    var u = document.getElementById('new-admin-user').value.trim();
+    var p = document.getElementById('new-admin-pass').value;
+    var n = document.getElementById('new-admin-name').value.trim();
+    var r = document.getElementById('new-admin-role').value;
+    if (!u || !p || !n) { showToast('กรุณากรอกให้ครบ', true); return; }
+    gsRun('api_createAdmin', TOKEN, u, p, n, r).then(function (res) {
+      if (!res.success) { showToast(res.message, true); return; }
+      closeModal(); showToast('เพิ่มบัญชีสำเร็จ'); loadAccountPage();
+    }).catch(function (err) { showToast(err.message, true); });
+  }
+  function removeAdmin(id) {
+    if (!confirm('ยืนยันการลบบัญชีนี้?')) return;
+    gsRun('api_deleteAdmin', TOKEN, id).then(function () { showToast('ลบสำเร็จ'); loadAccountPage(); })
+      .catch(function (err) { showToast(err.message, true); });
+  }
+</script>
+</body>
+</html>
