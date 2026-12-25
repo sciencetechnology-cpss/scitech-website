@@ -6,6 +6,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/themes.css">
 </head>
 <body>
 
@@ -29,6 +30,7 @@
         <a href="#" data-page="calendar" class="nav-link">ปฏิทินกิจกรรม</a>
         <a href="#" data-page="documents" class="nav-link">เอกสารดาวน์โหลด</a>
         <a href="#" data-page="exambank" class="nav-link">คลังข้อสอบ</a>
+        <a href="#" data-page="sciweek" class="nav-link">สัปดาห์วิทยาศาสตร์</a>
         <a href="#" data-page="certs" class="nav-link">ค้นหาเกียรติบัตร</a>
         <a href="#" data-page="contact" class="nav-link">ติดต่อเรา</a>
       </nav>
@@ -60,6 +62,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/config.js"></script>
 <script src="assets/backend.js"></script>
+<script src="assets/themes.js"></script>
 <script>
   var CONFIG = {};
   document.getElementById('footer-year').textContent = new Date().getFullYear() + 543;
@@ -89,8 +92,28 @@
       document.documentElement.style.setProperty('--primary', config.primary_color);
       document.documentElement.style.setProperty('--primary-dark', darkenColor(config.primary_color, 0.15));
     }
+    applyTheme();
     renderFooter();
+    if (CURRENT_PAGE === 'home') renderHome();
   }).api_getSiteConfig();
+
+  // ---------- ธีม/เทศกาล/ตั้งเวลา ----------
+  var ACTIVE_THEME = { theme: 'default', layout: 'classic', rule: null };
+  function applyTheme() {
+    var q = new URLSearchParams(location.search), ov = q.get('theme') || q.get('layout') ? { theme: q.get('theme'), layout: q.get('layout') } : null;
+    ACTIVE_THEME = SciTheme.resolve(CONFIG.site_theme, new Date(), ov);
+    var h = document.documentElement;
+    h.setAttribute('data-theme', ACTIVE_THEME.theme); h.setAttribute('data-layout', ACTIVE_THEME.layout);
+    var r = ACTIVE_THEME.rule;
+    // ธีมมาตรฐานใช้สีหลักที่ตั้งไว้ในหน้าตั้งค่าเว็บไซต์; ธีมอื่นใช้สีของธีมนั้น
+    if (ACTIVE_THEME.theme !== 'default') { h.style.removeProperty('--primary'); h.style.removeProperty('--primary-dark'); }
+    var old = document.getElementById('theme-ribbon'); if (old) old.remove();
+    if (r && r.banner && ACTIVE_THEME.layout !== 'compact') {
+      var d = document.createElement('div'); d.id = 'theme-ribbon'; d.className = 'theme-ribbon'; d.textContent = r.banner;
+      document.body.insertBefore(d, document.body.firstChild);
+    }
+  }
+  var CURRENT_PAGE = 'home';
 
   function renderFooter() {
     document.getElementById('footer-content').innerHTML =
@@ -111,7 +134,7 @@
     home: renderHome, news: renderNewsList, newsDetail: renderNewsDetail,
     staff: renderStaff, staffDetail: renderStaffDetail, curriculum: renderCurriculum, studentworks: renderStudentWorks,
     gallery: renderGallery, calendar: renderCalendar, documents: renderDocuments,
-    exambank: renderExamBank, certs: renderCerts, contact: renderContact
+    exambank: renderExamBank, certs: renderCerts, sciweek: renderSciWeek, contact: renderContact
   };
 
   document.querySelectorAll('.nav-link').forEach(function (link) {
@@ -128,6 +151,7 @@
     });
     document.getElementById('app-content').innerHTML = '<div class="loading-box">กำลังโหลดข้อมูล...</div>';
     window.scrollTo(0, 0);
+    CURRENT_PAGE = page;
     (routes[page] || renderHome)(param);
   }
 
@@ -167,9 +191,7 @@
 
   // ---------- หน้าแรก ----------
   function renderHome() {
-    set('<div class="hero"><h1>' + esc(CONFIG.site_name || 'กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี') +
-      '</h1><p>' + esc(CONFIG.school_name || 'โรงเรียนชุมแพศึกษา') + ' — ' +
-      esc(CONFIG.site_description || '') + '</p></div>' +
+    set(heroHtml() + (ACTIVE_THEME.layout === 'classic' ? '' : quickTiles()) +
       '<div class="section-heading"><h2>ข่าวประชาสัมพันธ์ล่าสุด</h2><a href="#" class="see-more" onclick="navigate(\'news\');return false;">ดูทั้งหมด &rsaquo;</a></div>' +
       '<div id="home-news" class="grid grid-3"></div>' +
       '<div class="section-heading"><h2>กิจกรรมที่กำลังจะมาถึง</h2><a href="#" class="see-more" onclick="navigate(\'calendar\');return false;">ดูทั้งหมด &rsaquo;</a></div>' +
@@ -188,6 +210,33 @@
       document.getElementById('home-works').innerHTML = data.works.length ? data.works.slice(0, 4).map(workCard).join('') :
         '<div class="empty-state">ยังไม่มีผลงานนักเรียน</div>';
     }).api_getHomeFeedData();
+  }
+
+
+  function heroHtml() {
+    var T = ACTIVE_THEME, r = T.rule || {}, th = SciTheme.THEMES[T.theme] || {};
+    var title = r.title || CONFIG.site_name || 'กลุ่มสาระการเรียนรู้วิทยาศาสตร์และเทคโนโลยี';
+    var sub = r.subtitle || ((CONFIG.school_name || 'โรงเรียนชุมแพศึกษา') + (CONFIG.site_description ? ' — ' + CONFIG.site_description : ''));
+    var img = r.hero_image || (T.layout !== 'split' ? '' : (CONFIG.hero_image_url || ''));
+    var heroBg = (r.hero_image && T.layout !== 'split') ? ' hero-img" style="background-image:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.45)),url(\'' + esc(r.hero_image) + '\')' : '';
+    var themed = T.theme !== 'default' ? ' hero-themed' : '';
+    var emoji = r.emoji || SciTheme.DEFAULT_EMOJI[T.theme] || '';
+    var deco = '';
+    if (emoji && T.theme !== 'default') {
+      for (var i = 0; i < 14; i++) deco += '<span style="left:' + Math.round(i * 7.3 + (i % 3) * 2) + '%;font-size:' + (16 + (i % 4) * 5) + 'px;animation-duration:' + (7 + (i % 5) * 2) + 's;animation-delay:-' + (i * 1.3) + 's">' + esc(emoji.split(' ')[0]) + '</span>';
+    }
+    var banner = r.banner ? '<div class="hero-banner">' + esc(r.banner) + '</div><br>' : '';
+    var actions = '<div class="hero-actions"><a href="#" onclick="navigate(\'news\');return false;">ข่าวล่าสุด</a><a href="#" class="ghost" onclick="navigate(\'sciweek\');return false;">สัปดาห์วิทยาศาสตร์</a></div>';
+    var inner = banner + '<h1>' + esc(title) + '</h1><p>' + esc(sub) + '</p>' + (T.layout === 'classic' ? '' : actions);
+    if (T.layout === 'split') {
+      var pic = '<div class="hero-pic"' + (img ? ' style="background-image:url(\'' + esc(img) + '\')"' : '') + '>' + (img ? '' : esc(emoji || th.emoji || '🔬')) + '</div>';
+      return '<div class="hero hero-split' + themed + '"><div class="hero-deco">' + deco + '</div><div style="position:relative">' + inner + '</div>' + pic + '</div>';
+    }
+    return '<div class="hero' + themed + heroBg + '"><div class="hero-deco">' + deco + '</div><div style="position:relative">' + inner + '</div></div>';
+  }
+  function quickTiles() {
+    var t = [['news', '📰', 'ข่าว'], ['calendar', '📅', 'ปฏิทิน'], ['gallery', '🖼️', 'แกลเลอรี่'], ['sciweek', '🧪', 'สัปดาห์วิทย์'], ['certs', '🏅', 'เกียรติบัตร'], ['exambank', '📝', 'คลังข้อสอบ']];
+    return '<div class="quick-tiles">' + t.map(function (x) { return '<a href="#" onclick="navigate(\'' + x[0] + '\');return false;"><span class="qi">' + x[1] + '</span>' + x[2] + '</a>'; }).join('') + '</div>';
   }
 
   function newsCard(n) {
@@ -583,48 +632,199 @@
 
 
   // ---------- ค้นหาเกียรติบัตร (ข้อมูลจากชีต "ฐานข้อมูลเกียรติบัตร" เดิม ผ่าน Bridge) ----------
-  var CERT_TIMER = null, CERT_SEQ = 0;
+  var CERT_TIMER = null, CERT_SEQ = 0, CERT_ACT = '', CERT_ACTS = [];
   function renderCerts() {
-    set('<h1 class="page-title">ค้นหาเกียรติบัตร</h1><p class="page-subtitle">พิมพ์ชื่อ-นามสกุล หรือเลขที่เกียรติบัตร (อย่างน้อย 3 ตัวอักษร) แล้วกดดาวน์โหลดไฟล์เกียรติบัตร</p>' +
-      '<div class="detail-box" style="margin-bottom:18px;">' +
-      '<div class="form-group"><label>กิจกรรม</label><select class="form-control" id="cert-act"><option value="">ทุกกิจกรรม</option></select></div>' +
-      '<div class="form-group" style="margin-bottom:0;"><label>ชื่อ-นามสกุล หรือ เลขที่เกียรติบัตร</label>' +
-      '<input class="form-control" id="cert-q" placeholder="เช่น สมชาย หรือ 8339" autocomplete="off" oninput="certSoon()" onkeydown="if(event.key===\'Enter\'){certSearch();}"></div>' +
-      '<div style="margin-top:12px;"><button class="btn btn-accent" onclick="certSearch()">🔍 ค้นหา</button></div></div>' +
-      '<div id="cert-result"></div>');
+    CERT_ACT = '';
+    set('<section class="cert-hero"><div class="cert-hero-in"><div class="cert-badge">🏅</div>' +
+      '<h1>ค้นหาเกียรติบัตร</h1><p>พิมพ์ชื่อ-นามสกุล หรือเลขที่เกียรติบัตร แล้วดาวน์โหลดได้ทันที</p>' +
+      '<div class="cert-box"><span class="cert-ico">🔍</span>' +
+      '<input id="cert-q" type="search" inputmode="search" enterkeyhint="search" placeholder="เช่น สมชาย ใจดี หรือ 8339" autocomplete="off" oninput="certSoon()" onkeydown="if(event.key===\'Enter\'){certSearch();}">' +
+      '<button type="button" class="cert-clear" id="cert-clear" onclick="certClear()" aria-label="ล้างคำค้น" style="display:none">✕</button>' +
+      '<button type="button" class="cert-go" onclick="certSearch()">ค้นหา</button></div>' +
+      '<div class="cert-chips" id="cert-chips"><span class="cert-chip on" data-sheet="">ทุกกิจกรรม</span></div></div></section>' +
+      '<div id="cert-result"><div class="cert-hint"><div>💡 เคล็ดลับ</div><ul><li>ใส่เฉพาะชื่อหรือนามสกุลก็ค้นเจอ ไม่ต้องใส่คำนำหน้า</li><li>ค้นหาแล้วไม่พบ ลองเลือก "ทุกกิจกรรม" หรือตรวจตัวสะกด</li><li>กดปุ่ม "ดาวน์โหลด" เพื่อเปิดไฟล์เกียรติบัตร (PDF/รูป)</li></ul></div></div>');
+    var q0 = document.getElementById('cert-q'); if (q0) q0.focus({ preventScroll: true });
     google.script.run.withSuccessHandler(function (acts) {
-      var sel = document.getElementById('cert-act');
-      if (!sel) return;
-      sel.innerHTML = '<option value="">ทุกกิจกรรม</option>' + acts.map(function (a) { return '<option value="' + esc(a.sheet) + '">' + esc(a.name) + '</option>'; }).join('');
+      CERT_ACTS = acts || [];
+      var box = document.getElementById('cert-chips'); if (!box) return;
+      box.innerHTML = '<span class="cert-chip on" data-sheet="">ทุกกิจกรรม</span>' + CERT_ACTS.map(function (a) { return '<span class="cert-chip" data-sheet="' + esc(a.sheet) + '">' + esc(a.name) + '</span>'; }).join('');
+      box.querySelectorAll('.cert-chip').forEach(function (c) {
+        c.addEventListener('click', function () {
+          box.querySelectorAll('.cert-chip').forEach(function (x) { x.classList.remove('on'); }); c.classList.add('on');
+          CERT_ACT = c.getAttribute('data-sheet') || '';
+          var q = (document.getElementById('cert-q') || {}).value || ''; if (q.replace(/\s/g, '').length >= 2) certSearch();
+        });
+      });
     }).withFailureHandler(function (e) {
       var box = document.getElementById('cert-result'); if (box) box.innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>';
     }).api_certActivities();
   }
-  function certSoon() { clearTimeout(CERT_TIMER); CERT_TIMER = setTimeout(function () { var q = (document.getElementById('cert-q') || {}).value || ''; if (q.replace(/\s/g, '').length >= 3) certSearch(); }, 600); }
+  function certClear() { var q = document.getElementById('cert-q'); q.value = ''; q.focus(); document.getElementById('cert-clear').style.display = 'none'; CERT_SEQ++; renderCertsHintOnly(); }
+  function renderCertsHintOnly() { var b = document.getElementById('cert-result'); if (b) b.innerHTML = '<div class="cert-hint"><div>💡 พิมพ์ชื่อหรือเลขที่เกียรติบัตรเพื่อค้นหา</div></div>'; }
+  function certSoon() {
+    var q = (document.getElementById('cert-q') || {}).value || '';
+    var c = document.getElementById('cert-clear'); if (c) c.style.display = q ? '' : 'none';
+    clearTimeout(CERT_TIMER);
+    CERT_TIMER = setTimeout(function () { if (q.replace(/\s/g, '').length >= 3) certSearch(); }, 450);
+  }
+  function certHi(text, q) {
+    var t = esc(text); if (!q) return t;
+    q.split(/\s+/).filter(function (w) { return w.length >= 2; }).forEach(function (w) {
+      var re = new RegExp('(' + esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig'); t = t.replace(re, '<mark>$1</mark>');
+    });
+    return t;
+  }
   function certSearch() {
     var qEl = document.getElementById('cert-q'), box = document.getElementById('cert-result');
     if (!qEl || !box) return;
     var q = qEl.value.trim();
-    if (q.replace(/\s/g, '').length < 3) { box.innerHTML = '<div class="empty-state">พิมพ์อย่างน้อย 3 ตัวอักษร</div>'; return; }
+    if (q.replace(/\s/g, '').length < 3) { box.innerHTML = '<div class="empty-state">พิมพ์อย่างน้อย 3 ตัวอักษรเพื่อค้นหา</div>'; return; }
     var mine = ++CERT_SEQ;
-    box.innerHTML = '<div class="loading-box">กำลังค้นหา...</div>';
+    clearTimeout(CERT_TIMER);
+    box.innerHTML = '<div class="cert-skel"></div><div class="cert-skel"></div><div class="cert-skel"></div>';
     google.script.run.withSuccessHandler(function (res) {
       if (mine !== CERT_SEQ) return;
-      if (!res.results.length) { box.innerHTML = '<div class="empty-state">ไม่พบเกียรติบัตรที่ตรงกับ "' + esc(q) + '" — ลองพิมพ์ชื่อหรือนามสกุลบางส่วน หรือเลือก "ทุกกิจกรรม"</div>'; return; }
-      box.innerHTML = '<div style="font-size:13.5px;color:var(--text-light);margin-bottom:10px;">พบ ' + res.total + ' รายการ' + (res.total > res.results.length ? ' (แสดง ' + res.results.length + ' รายการแรก — พิมพ์ให้เจาะจงขึ้นเพื่อกรอง)' : '') + '</div>' +
+      if (!res.results.length) {
+        box.innerHTML = '<div class="cert-empty"><div class="cert-empty-ico">🔎</div><h3>ไม่พบเกียรติบัตรที่ตรงกับ "' + esc(q) + '"</h3><p>ลองพิมพ์เฉพาะชื่อหรือนามสกุล ตรวจตัวสะกด หรือเลือก "ทุกกิจกรรม"</p></div>'; return;
+      }
+      box.innerHTML = '<div class="cert-count">พบ <b>' + res.total + '</b> รายการ' + (res.total > res.results.length ? ' (แสดง ' + res.results.length + ' รายการแรก — พิมพ์ให้เฉพาะเจาะจงขึ้นเพื่อลดผลลัพธ์)' : '') + '</div><div class="cert-list">' +
         res.results.map(function (r) {
-          return '<div class="detail-box" style="margin-bottom:10px;display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;">' +
-            '<div style="min-width:240px;flex:1;"><div style="font-weight:600;">' + esc(r.name) + '</div>' +
-            '<div style="font-size:13.5px;color:var(--text-light);">' + esc(r.activity) + (r.type ? ' · ' + esc(r.type) : '') + '</div>' +
-            (r.award ? '<div style="font-size:13.5px;">🏅 ' + esc(r.award) + '</div>' : '') +
-            '<div style="font-size:12.5px;color:var(--text-light);">เลขที่เกียรติบัตร ' + esc(r.number || '-') + '</div></div>' +
-            (r.link ? '<a class="btn btn-accent btn-sm" href="' + esc(r.link) + '" target="_blank" rel="noopener" onclick="google.script.run.api_certCount(\'' + esc(r.sheet) + '\',' + Number(r.row) + ')">⬇️ ดาวน์โหลด</a>' : '<span style="font-size:13px;color:var(--text-light);">ยังไม่มีไฟล์</span>') +
-            '</div>';
-        }).join('');
+          var ini = String(r.name || '?').replace(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว|นาง|ด\.ช\.|ด\.ญ\.|น\.ส\.|ครู|ว่าที่)\s*/, '').charAt(0) || '?';
+          return '<div class="cert-card"><div class="cert-ava">' + esc(ini) + '</div><div class="cert-info">' +
+            '<div class="cert-name">' + certHi(r.name, q) + '</div>' +
+            '<div class="cert-act">' + esc(r.activity) + (r.type ? ' · ' + esc(r.type) : '') + '</div>' +
+            (r.award ? '<span class="cert-award">🏅 ' + esc(r.award) + '</span>' : '') +
+            '<div class="cert-no">เลขที่ ' + esc(r.number || '-') + '</div></div>' +
+            (r.link ? '<a class="cert-dl" href="' + esc(r.link) + '" target="_blank" rel="noopener" onclick="google.script.run.api_certCount(\'' + esc(r.sheet) + '\',' + Number(r.row) + ')">⬇️<span>ดาวน์โหลด</span></a>' : '<span class="cert-nolink">ไม่มีไฟล์</span>') + '</div>';
+        }).join('') + '</div>';
     }).withFailureHandler(function (e) {
       if (mine !== CERT_SEQ) return;
       box.innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>';
-    }).api_certSearch(document.getElementById('cert-act').value, q);
+    }).api_certSearch(CERT_ACT, q);
+  }
+
+
+  // ---------- สัปดาห์วิทยาศาสตร์: รายการ / สมัคร / ตรวจสอบสถานะ / ผลการแข่งขัน ----------
+  var SW = { events: null, eventId: '', tab: 'acts' };
+  function swToday() { return SciTheme.bkk(new Date()).ymd; }
+  function swWindow(ev) {
+    var t = swToday();
+    if (ev.reg_open && t < ev.reg_open) return { open: false, msg: 'เปิดรับสมัคร ' + thaiDate(ev.reg_open) };
+    if (ev.reg_close && t > ev.reg_close) return { open: false, msg: 'ปิดรับสมัครแล้ว (' + thaiDate(ev.reg_close) + ')' };
+    return { open: true, msg: ev.reg_close ? 'รับสมัครถึง ' + thaiDate(ev.reg_close) : 'เปิดรับสมัคร' };
+  }
+  function renderSciWeek() {
+    google.script.run.withSuccessHandler(function (evs) {
+      evs = (evs || []).filter(function (e) { return e.status === 'published'; });
+      SW.events = evs;
+      if (!evs.length) { set('<h1 class="page-title">สัปดาห์วิทยาศาสตร์</h1><div class="empty-state">ยังไม่มีการประกาศกิจกรรมสัปดาห์วิทยาศาสตร์</div>'); return; }
+      if (!evs.some(function (e) { return e.id === SW.eventId; })) SW.eventId = evs[0].id;
+      swDraw();
+    }).withFailureHandler(function (e) { set('<div class="empty-state">' + esc(e.message) + '</div>'); }).api_swGetEvents();
+  }
+  function swEv() { return SW.events.filter(function (e) { return e.id === SW.eventId; })[0]; }
+  function swDraw() {
+    var ev = swEv(), w = swWindow(ev);
+    set('<section class="sw-hero"><div class="sw-hero-in"><div class="sw-year">ปี พ.ศ. ' + esc(ev.year) + '</div><h1>' + esc(ev.title) + '</h1>' +
+      (ev.start_date ? '<p>🗓️ ' + thaiDate(ev.start_date) + (ev.end_date && ev.end_date !== ev.start_date ? ' – ' + thaiDate(ev.end_date) : '') + '</p>' : '') +
+      (ev.description ? '<p class="sw-desc">' + esc(ev.description) + '</p>' : '') +
+      '<span class="sw-pill ' + (w.open ? 'ok' : 'no') + '">' + (w.open ? '🟢 ' : '🔴 ') + esc(w.msg) + '</span>' +
+      (SW.events.length > 1 ? '<div class="sw-years">' + SW.events.map(function (e) { return '<a href="#" class="' + (e.id === ev.id ? 'on' : '') + '" onclick="SW.eventId=\'' + e.id + '\';swDraw();return false;">' + esc(e.year) + '</a>'; }).join('') + '</div>' : '') +
+      '</div></section>' +
+      '<div class="sw-tabs">' + [['acts', '📋 รายการแข่งขัน'], ['status', '🔎 ตรวจสอบสถานะ'], ['results', '🏆 ผลการแข่งขัน']].map(function (t) {
+        return '<a href="#" class="' + (SW.tab === t[0] ? 'on' : '') + '" onclick="SW.tab=\'' + t[0] + '\';swDraw();return false;">' + t[1] + '</a>'; }).join('') + '</div><div id="sw-body"></div>');
+    if (SW.tab === 'acts') swActs(ev, w); else if (SW.tab === 'status') swStatus(); else swResults(ev);
+  }
+  function swActs(ev, w) {
+    var box = document.getElementById('sw-body');
+    if (!ev.activities.length) { box.innerHTML = '<div class="empty-state">ยังไม่มีรายการแข่งขัน</div>'; return; }
+    var cats = {}; ev.activities.forEach(function (a) { (cats[a.category || 'กิจกรรม'] = cats[a.category || 'กิจกรรม'] || []).push(a); });
+    box.innerHTML = Object.keys(cats).map(function (c) {
+      return '<h3 class="sw-cat">' + esc(c) + '</h3><div class="grid grid-3">' + cats[c].map(function (a) {
+        var can = w.open && a.reg_open === 'yes';
+        return '<div class="card sw-card"><div class="card-body"><div class="card-title">' + esc(a.name) + '</div>' +
+          (a.level ? '<span class="badge">' + esc(a.level) + '</span> ' : '') +
+          '<div class="card-meta" style="margin:6px 0;">👥 ' + (a.team_min === a.team_max ? a.team_min : a.team_min + '–' + a.team_max) + ' คน/ทีม' + (a.max_teams ? ' · รับ ' + a.max_teams + ' ทีม' : '') + '</div>' +
+          (a.activity_date ? '<div class="card-meta">📅 ' + thaiDate(a.activity_date) + '</div>' : '') + (a.venue ? '<div class="card-meta">📍 ' + esc(a.venue) + '</div>' : '') +
+          (a.description ? '<p style="font-size:14px;color:var(--text-light);margin:8px 0;">' + esc(a.description) + '</p>' : '') +
+          '<button class="btn ' + (can ? 'btn-accent' : '') + ' btn-sm" ' + (can ? '' : 'disabled') + ' onclick="swForm(\'' + a.id + '\')">' + (can ? '✍️ สมัครแข่งขัน' : 'ปิดรับสมัคร') + '</button></div></div>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+  function swMemberRow(i, m) {
+    return '<div class="sw-mem"><span class="sw-mi">' + (i + 1) + '</span><input class="form-control sw-mname" placeholder="ชื่อ-นามสกุล" maxlength="120" value="' + esc(m && m.name || '') + '">' +
+      '<input class="form-control sw-mclass" placeholder="ชั้น/ห้อง" maxlength="60" value="' + esc(m && m.class || '') + '"></div>';
+  }
+  function swForm(actId) {
+    var ev = swEv(), a = ev.activities.filter(function (x) { return x.id === actId; })[0]; if (!a) return;
+    window.scrollTo(0, 0);
+    var rows = ''; for (var i = 0; i < a.team_min; i++) rows += swMemberRow(i);
+    document.getElementById('sw-body').innerHTML = '<div class="detail-box sw-form"><a href="#" onclick="swDraw();return false;">‹ กลับ</a><h2 style="margin:8px 0 2px;">สมัคร: ' + esc(a.name) + '</h2>' +
+      '<p class="card-meta">' + esc(ev.title) + (a.level ? ' · ' + esc(a.level) : '') + ' · ทีมละ ' + (a.team_min === a.team_max ? a.team_min : a.team_min + '–' + a.team_max) + ' คน</p>' +
+      '<div class="form-group"><label>ชื่อทีม' + (a.team_max > 1 ? '' : ' (ถ้ามี)') + '</label><input class="form-control" id="sw-team" maxlength="150"></div>' +
+      '<label>สมาชิก</label><div id="sw-mems">' + rows + '</div>' +
+      (a.team_max > a.team_min ? '<button type="button" class="btn btn-sm" id="sw-addm" onclick="swAddMember(' + a.team_max + ')">＋ เพิ่มสมาชิก</button>' : '') +
+      '<div class="form-group" style="margin-top:14px;"><label>โรงเรียน / หน่วยงาน *</label><input class="form-control" id="sw-school" maxlength="200"></div>' +
+      '<div class="form-group"><label>ครูผู้ควบคุมทีม</label><input class="form-control" id="sw-adv" maxlength="150"></div>' +
+      '<div class="form-group"><label>เบอร์โทรติดต่อ * (ใช้ตรวจสอบสถานะ)</label><input class="form-control" id="sw-phone" inputmode="tel" maxlength="20" placeholder="0812345678"></div>' +
+      '<div class="form-group"><label>อีเมล (ถ้ามี)</label><input class="form-control" id="sw-mail" type="email" maxlength="200"></div>' +
+      '<div class="form-group"><label>หมายเหตุ</label><textarea class="form-control" id="sw-note" rows="2" maxlength="1000"></textarea></div>' +
+      '<div id="sw-err" style="color:#b91c1c;margin-bottom:8px;"></div><button class="btn btn-accent" id="sw-submit" onclick="swSubmit(\'' + a.id + '\')">ส่งใบสมัคร</button></div>';
+  }
+  function swAddMember(max) {
+    var box = document.getElementById('sw-mems'), n = box.children.length;
+    if (n >= max) return;
+    box.insertAdjacentHTML('beforeend', swMemberRow(n)); if (n + 1 >= max) document.getElementById('sw-addm').style.display = 'none';
+  }
+  function swSubmit(actId) {
+    var members = []; document.querySelectorAll('#sw-mems .sw-mem').forEach(function (r) {
+      var n = r.querySelector('.sw-mname').value.trim(); if (n) members.push({ name: n, class: r.querySelector('.sw-mclass').value.trim() });
+    });
+    var btn = document.getElementById('sw-submit'), err = document.getElementById('sw-err'); err.textContent = '';
+    btn.disabled = true; btn.textContent = 'กำลังส่ง...';
+    google.script.run.withSuccessHandler(function (res) {
+      document.getElementById('sw-body').innerHTML = '<div class="detail-box" style="text-align:center;"><div style="font-size:54px;">✅</div><h2>ส่งใบสมัครเรียบร้อย</h2>' +
+        '<p>รายการ: <b>' + esc(res.activity) + '</b></p><div class="sw-code">' + esc(res.code) + '</div>' +
+        '<p class="card-meta">กรุณาจดหรือแคปหน้าจอรหัสนี้ไว้ ใช้ตรวจสอบสถานะพร้อมเบอร์โทรที่สมัคร</p>' +
+        '<button class="btn btn-accent" onclick="SW.tab=\'status\';swDraw();">ตรวจสอบสถานะ</button> <button class="btn" onclick="swDraw();">กลับไปรายการ</button></div>';
+    }).withFailureHandler(function (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'ส่งใบสมัคร'; })
+      .api_swRegister(actId, document.getElementById('sw-team').value, members, document.getElementById('sw-school').value, document.getElementById('sw-adv').value,
+        document.getElementById('sw-phone').value, document.getElementById('sw-mail').value, document.getElementById('sw-note').value);
+  }
+  var SW_STATUS = { pending: ['⏳ รอตรวจสอบ', '#b45309'], approved: ['✅ อนุมัติแล้ว', '#15803d'], rejected: ['❌ ไม่ผ่านการพิจารณา', '#b91c1c'], withdrawn: ['↩️ ถอนการสมัคร', '#64748b'] };
+  function swStatus() {
+    document.getElementById('sw-body').innerHTML = '<div class="detail-box" style="max-width:520px;"><div class="form-group"><label>รหัสใบสมัคร</label><input class="form-control" id="sws-code" placeholder="เช่น SW69-0001" autocapitalize="characters"></div>' +
+      '<div class="form-group"><label>เบอร์โทรที่ใช้สมัคร</label><input class="form-control" id="sws-phone" inputmode="tel" onkeydown="if(event.key===\'Enter\')swLookup()"></div>' +
+      '<button class="btn btn-accent" onclick="swLookup()">ตรวจสอบ</button><div id="sws-res" style="margin-top:14px;"></div></div>';
+  }
+  function swLookup() {
+    var out = document.getElementById('sws-res'); out.innerHTML = '<div class="loading-box">กำลังตรวจสอบ...</div>';
+    google.script.run.withSuccessHandler(function (r) {
+      if (!r) { out.innerHTML = '<div class="empty-state">ไม่พบใบสมัคร ตรวจสอบรหัสและเบอร์โทรอีกครั้ง</div>'; return; }
+      var st = SW_STATUS[r.status] || [r.status, '#333'];
+      out.innerHTML = '<div style="border:1px solid var(--border);border-radius:12px;padding:14px;"><div style="font-weight:600;color:' + st[1] + ';font-size:18px;">' + st[0] + '</div>' +
+        '<div><b>' + esc(r.activity) + '</b>' + (r.level ? ' · ' + esc(r.level) : '') + '</div><div>ทีม: ' + esc(r.team_name || '-') + ' · ' + esc(r.school) + '</div>' +
+        '<div class="card-meta">สมาชิก: ' + (r.members || []).map(function (m) { return esc(m.name); }).join(', ') + '</div>' +
+        (r.activity_date ? '<div class="card-meta">📅 ' + thaiDate(r.activity_date) + (r.venue ? ' · ' + esc(r.venue) : '') + '</div>' : (r.venue ? '<div class="card-meta">📍 ' + esc(r.venue) + '</div>' : '')) +
+        (r.admin_note ? '<div style="margin-top:6px;background:#f1f5f9;padding:8px;border-radius:8px;">📝 ' + esc(r.admin_note) + '</div>' : '') + '</div>';
+    }).withFailureHandler(function (e) { out.innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>'; })
+      .api_swLookup(document.getElementById('sws-code').value, document.getElementById('sws-phone').value);
+  }
+  function swResults(ev) {
+    var box = document.getElementById('sw-body'); box.innerHTML = '<div class="loading-box">กำลังโหลด...</div>';
+    google.script.run.withSuccessHandler(function (rows) {
+      var by = {}; rows.forEach(function (r) { (by[r.activity_id] = by[r.activity_id] || []).push(r); });
+      var acts = ev.activities.filter(function (a) { return by[a.id]; });
+      if (!acts.length) { box.innerHTML = '<div class="empty-state">ยังไม่ประกาศผลการแข่งขัน</div>'; return; }
+      var medal = { 1: '🥇', 2: '🥈', 3: '🥉' };
+      box.innerHTML = acts.map(function (a) {
+        return '<div class="detail-box" style="margin-bottom:14px;"><h3 style="margin:0 0 8px;">' + esc(a.name) + (a.level ? ' <span class="badge">' + esc(a.level) + '</span>' : '') + '</h3>' +
+          '<div class="table-wrap"><table class="data-table"><thead><tr><th>ที่</th><th>ทีม / ผู้เข้าแข่งขัน</th><th>โรงเรียน</th><th>คะแนน</th><th>รางวัล</th></tr></thead><tbody>' +
+          by[a.id].sort(function (x, y) { return (x.rank || 999) - (y.rank || 999); }).map(function (r) {
+            return '<tr><td>' + (medal[r.rank] || r.rank || '-') + '</td><td><b>' + esc(r.team_name || r.members_text) + '</b>' + (r.team_name && r.members_text ? '<div class="card-meta">' + esc(r.members_text) + '</div>' : '') + '</td><td>' + esc(r.school) + '</td><td>' + esc(r.score) + '</td><td>' + esc(r.award) + '</td></tr>';
+          }).join('') + '</tbody></table></div></div>';
+      }).join('');
+    }).withFailureHandler(function (e) { box.innerHTML = '<div class="empty-state">' + esc(e.message) + '</div>'; }).api_swGetResults(ev.id);
   }
 
   function renderExamBank() {

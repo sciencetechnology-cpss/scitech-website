@@ -384,3 +384,76 @@
 .sub-crit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px solid #e3e8ee; border-left: 5px solid #999; border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; background: #fff; }
 .sub-rank { width: 28px; height: 28px; border-radius: 50%; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
 .sub-item.clash { background: #fff0ee; }
+
+/* ===== หน้าค้นหาเกียรติบัตร ===== */
+.cert-hero { background:linear-gradient(135deg,var(--hero-a,var(--primary)),var(--hero-b,var(--primary-dark))); color:#fff; border-radius:var(--radius); padding:34px 18px 26px; text-align:center; margin-bottom:18px; box-shadow:var(--shadow); }
+.cert-hero-in { max-width:720px; margin:0 auto; }
+.cert-badge { font-size:44px; line-height:1; }
+.cert-hero h1 { margin:6px 0 4px; font-size:clamp(24px,4.5vw,34px); }
+.cert-hero p { margin:0 0 16px; opacity:.92; }
+.cert-box { display:flex; align-items:center; background:#fff; border-radius:99px; padding:5px 5px 5px 16px; box-shadow:0 6px 22px rgba(0,0,0,.2); gap:6px; }
+.cert-box .cert-ico { font-size:18px; }
+.cert-box input { flex:1; min-width:0; border:0; outline:0; font:inherit; font-size:17px; padding:10px 4px; background:transparent; color:#1f2937; }
+.cert-clear { border:0; background:#eef2f7; color:#64748b; width:28px; height:28px; border-radius:50%; cursor:pointer; }
+.cert-go { border:0; background:var(--accent); color:#fff; font:inherit; font-weight:600; padding:10px 22px; border-radius:99px; cursor:pointer; }
+.cert-go:hover { filter:brightness(1.08); }
+.cert-chips { display:flex; gap:8px; margin-top:14px; overflow-x:auto; padding-bottom:4px; justify-content:flex-start; -webkit-overflow-scrolling:touch; scrollbar-width:thin; }
+@media (min-width:760px) { .cert-chips { flex-wrap:wrap; justify-content:center; overflow:visible; } }
+.cert-chip { white-space:nowrap; background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.5); color:#fff; padding:6px 14px; border-radius:99px; font-size:14px; cursor:pointer; user-select:none; }
+.cert-chip.on { background:#fff; color:var(--primary-dark); font-weight:600; }
+.cert-hint { background:var(--card-bg,#fff); border:1px dashed var(--border); border-radius:var(--radius); padding:16px 20px; color:var(--text-light); }
+.cert-hint ul { margin:6px 0 0 18px; padding:0; line-height:1.9; }
+.cert-count { color:var(--text-light); margin:4px 2px 10px; font-size:14.5px; }
+.cert-list { display:grid; gap:10px; }
+.cert-card { display:flex; align-items:center; gap:14px; background:var(--card-bg,#fff); border:1px solid var(--border); border-radius:14px; padding:12px 14px; box-shadow:var(--shadow); }
+.cert-ava { flex:none; width:46px; height:46px; border-radius:50%; background:linear-gradient(135deg,var(--primary),var(--accent)); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:20px; }
+.cert-info { flex:1; min-width:0; }
+.cert-name { font-weight:600; font-size:16.5px; word-break:break-word; }
+.cert-name mark { background:#fde68a; padding:0 1px; border-radius:3px; }
+.cert-act { font-size:13.5px; color:var(--text-light); }
+.cert-award { display:inline-block; margin-top:4px; background:#fef3c7; color:#92400e; font-size:13px; padding:2px 10px; border-radius:99px; }
+.cert-no { font-size:12.5px; color:var(--text-light); margin-top:3px; }
+.cert-dl { flex:none; display:flex; align-items:center; gap:6px; background:var(--primary); color:#fff; text-decoration:none; padding:10px 16px; border-radius:99px; font-weight:500; font-size:14.5px; }
+.cert-dl:hover { background:var(--primary-dark); }
+.cert-nolink { flex:none; color:var(--text-light); font-size:13px; }
+.cert-skel { height:74px; border-radius:14px; margin-bottom:10px; background:linear-gradient(90deg,#eef2f7 25%,#f8fafc 50%,#eef2f7 75%); background-size:200% 100%; animation:certSk 1.2s infinite; }
+@keyframes certSk { to { background-position:-200% 0; } }
+.cert-empty { text-align:center; padding:34px 14px; color:var(--text-light); }
+.cert-empty-ico { font-size:46px; }
+.cert-empty h3 { color:var(--text); margin:6px 0; }
+@media (max-width:560px) { .cert-card { flex-wrap:wrap; } .cert-dl { width:100%; justify-content:center; } .cert-go { padding:10px 16px; } }
+
+/* ===== สัปดาห์วิทยาศาสตร์ ===== */
+.sw-hero { background:linear-gradient(135deg,var(--hero-a,var(--primary)),var(--hero-b,var(--primary-dark))); color:#fff; border-radius:var(--radius); padding:30px 20px; text-align:center; margin-bottom:14px; box-shadow:var(--shadow); }
+.sw-hero-in { max-width:760px; margin:0 auto; }
+.sw-year { display:inline-block; background:rgba(255,255,255,.2); border-radius:99px; padding:3px 14px; font-size:14px; }
+.sw-hero h1 { margin:8px 0 6px; font-size:clamp(24px,4.5vw,36px); }
+.sw-hero p { margin:4px 0; opacity:.95; }
+.sw-pill { display:inline-block; margin-top:10px; padding:5px 16px; border-radius:99px; background:#fff; font-weight:500; font-size:14.5px; }
+.sw-pill.ok { color:#15803d; } .sw-pill.no { color:#b91c1c; }
+.sw-years { margin-top:12px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+.sw-years a { color:#fff; border:1px solid rgba(255,255,255,.6); padding:2px 12px; border-radius:99px; text-decoration:none; font-size:14px; }
+.sw-years a.on { background:#fff; color:var(--primary-dark); font-weight:600; }
+.sw-tabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:14px; border-bottom:2px solid var(--border); }
+.sw-tabs a { padding:10px 16px; text-decoration:none; color:var(--text-light); white-space:nowrap; border-bottom:3px solid transparent; margin-bottom:-2px; }
+.sw-tabs a.on { color:var(--primary); border-color:var(--primary); font-weight:600; }
+.sw-cat { margin:18px 0 8px; color:var(--primary-dark); }
+.sw-form { max-width:640px; }
+.sw-mem { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+.sw-mi { flex:none; width:26px; height:26px; border-radius:50%; background:var(--primary); color:#fff; text-align:center; line-height:26px; font-size:13px; }
+.sw-mem .sw-mname { flex:2; } .sw-mem .sw-mclass { flex:1; }
+.sw-code { display:inline-block; font-size:32px; font-weight:700; letter-spacing:2px; background:#f1f5f9; border:2px dashed var(--primary); border-radius:12px; padding:8px 22px; margin:8px 0; user-select:all; }
+table.data-table { width:100%; border-collapse:collapse; }
+table.data-table th, table.data-table td { padding:10px 12px; border-bottom:1px solid var(--border); text-align:left; font-size:14.5px; vertical-align:top; }
+table.data-table th { background:#f0f4f6; color:var(--text-light); font-size:13px; }
+.table-wrap { overflow-x:auto; border-radius:10px; }
+/* ===== แอดมิน: ธีม/สัปดาห์วิทย์ ===== */
+.th-box { background:#fff; border-radius:10px; padding:14px 16px; margin-bottom:12px; box-shadow:var(--shadow); }
+.th-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
+.th-grid label, .th-rule label { font-size:12.5px; color:var(--text-light); display:block; margin-bottom:3px; }
+.th-presets { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.th-rule { background:#fff; border-radius:10px; padding:12px 14px; margin-bottom:12px; box-shadow:var(--shadow); border-left:5px solid var(--primary); }
+.th-rule-h { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+.th-rule-h .th-name { flex:1; min-width:160px; }
+.th-on { display:inline-flex !important; align-items:center; gap:5px; margin:0 !important; font-size:13px !important; }
+.th-prev { margin-top:10px; border-radius:8px; color:#fff; padding:10px 14px; font-weight:600; text-align:center; }

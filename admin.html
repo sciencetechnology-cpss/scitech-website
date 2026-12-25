@@ -44,8 +44,10 @@
       <a href="#" class="admin-link" data-section="CalendarEvents">📅 ปฏิทินกิจกรรม</a>
       <a href="#" class="admin-link" data-section="Documents">📄 เอกสารดาวน์โหลด</a>
       <a href="#" class="admin-link" data-section="ExamBank">📝 คลังข้อสอบ</a>
+      <a href="#" class="admin-link" data-section="SciWeek">🧪 สัปดาห์วิทยาศาสตร์</a>
       <a href="#" class="admin-link" data-section="SubstituteTeaching">🔄 จัดสอนแทน</a>
       <a href="#" class="admin-link" data-section="ScheduleImport" style="display:none;">🗓️ นำเข้าตารางสอน</a>
+      <a href="#" class="admin-link" data-section="Themes" style="display:none;">🎨 ธีมหน้าแรก</a>
       <a href="#" class="admin-link" data-section="SiteConfig">⚙️ ตั้งค่าเว็บไซต์</a>
       <a href="#" class="admin-link" data-section="Account">🔑 บัญชีผู้ใช้งาน</a>
       <a href="#" class="admin-link" onclick="doLogout();return false;">🚪 ออกจากระบบ</a>
@@ -64,6 +66,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/config.js"></script>
 <script src="assets/backend.js"></script>
+<script src="assets/themes.js"></script>
 <script>
   var TOKEN = null;
   var CURRENT_ROLE = 'admin';
@@ -193,6 +196,8 @@
     // เฉพาะ Super Admin เท่านั้นที่เห็นเมนูตั้งค่าเว็บไซต์ (มีผลกับทั้งเว็บไซต์)
     var siteConfigLink = document.querySelector('.admin-link[data-section="SiteConfig"]');
     if (siteConfigLink) siteConfigLink.style.display = (CURRENT_ROLE === 'super_admin') ? '' : 'none';
+    var themeLink = document.querySelector('.admin-link[data-section="Themes"]');
+    if (themeLink) themeLink.style.display = (CURRENT_ROLE === 'super_admin') ? '' : 'none';
     var scheduleLink = document.querySelector('.admin-link[data-section="ScheduleImport"]');
     if (scheduleLink) scheduleLink.style.display = (CURRENT_ROLE === 'super_admin') ? '' : 'none';
     document.querySelectorAll('.admin-link[data-section]').forEach(function (link) {
@@ -321,7 +326,7 @@
     News: 'ข่าวประชาสัมพันธ์', Staff: 'บุคลากร', Curriculum: 'หลักสูตร/รายวิชา',
     Gallery: 'แกลเลอรี่ภาพกิจกรรม', CalendarEvents: 'ปฏิทินกิจกรรม',
     StudentWorks: 'ผลงานนักเรียน', Documents: 'เอกสารดาวน์โหลด', ExamBank: 'คลังข้อสอบ',
-    ContactMessages: 'ข้อความติดต่อ', SiteConfig: 'ตั้งค่าเว็บไซต์', ScheduleImport: 'นำเข้าตารางสอน', SubstituteTeaching: 'จัดสอนแทน', Account: 'บัญชีผู้ใช้งาน'
+    ContactMessages: 'ข้อความติดต่อ', SciWeek: 'สัปดาห์วิทยาศาสตร์', Themes: 'ธีมหน้าแรก', SiteConfig: 'ตั้งค่าเว็บไซต์', ScheduleImport: 'นำเข้าตารางสอน', SubstituteTeaching: 'จัดสอนแทน', Account: 'บัญชีผู้ใช้งาน'
   };
 
   // ---------------- Router หลักของแอดมิน ----------------
@@ -332,6 +337,8 @@
     var body = document.getElementById('admin-body');
     body.innerHTML = '<div class="loading-box">กำลังโหลด...</div>';
     if (section === 'ContactMessages') return loadContactMessages();
+    if (section === 'SciWeek') return loadSciWeek();
+    if (section === 'Themes') return loadThemes();
     if (section === 'SiteConfig') return loadSiteConfig();
     if (section === 'ScheduleImport') return loadScheduleImport();
     if (section === 'SubstituteTeaching') return loadSubstitute();
@@ -349,7 +356,8 @@
         : (sheetName === 'Gallery'
           ? '<button class="btn btn-outline" onclick="syncGalleryFromDrive()">🔄 ซิงค์จาก Drive</button> ' +
             '<button class="btn btn-outline" onclick="openGalleryRootFolder()">📁 เปิดโฟลเดอร์ Gallery</button> ' +
-            '<button class="btn btn-outline" onclick="showCreateGalleryFolderForm()">+ สร้างโฟลเดอร์อัลบั้ม</button> '
+            '<button class="btn btn-outline" onclick="showCreateGalleryFolderForm()">+ สร้างโฟลเดอร์อัลบั้ม</button> ' +
+            '<button class="btn btn-outline" onclick="showAddAlbumByLink()">🔗 เพิ่มอัลบั้มจากลิงก์โฟลเดอร์ Drive</button> '
           : '');
       var html = '<div class="toolbar-row"><h2 style="margin:0;color:var(--primary-dark);">' + SECTION_TITLES[sheetName] +
         ' <span style="font-size:13px;color:var(--text-light);font-weight:400;">(' + rows.length + ' รายการ)</span></h2>' +
@@ -552,7 +560,7 @@
   function syncGalleryFromDrive() {
     showToast('กำลังซิงค์ข้อมูลจาก Drive...');
     gsRun('api_adminSyncGalleryFromDrive', TOKEN).then(function (res) {
-      showToast('ซิงค์สำเร็จ (' + res.count + ' อัลบั้ม)');
+      showToast('ซิงค์สำเร็จ (' + res.count + ' อัลบั้มใน Gallery' + (res.manual ? ' + ' + res.manual + ' อัลบั้มที่ระบุเอง' : '') + (res.failed ? ' · เข้าถึงไม่ได้ ' + res.failed : '') + ')', !!res.failed);
       loadListView('Gallery');
     }).catch(function (err) { showToast(err.message, true); });
   }
@@ -1739,5 +1747,6 @@
       .catch(function (err) { showToast(err.message, true); });
   }
 </script>
+<script src="assets/admin-ext.js"></script>
 </body>
 </html>

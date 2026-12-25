@@ -548,15 +548,35 @@ API.api_adminSyncGalleryFromDrive = async function () {
   var albums = await bridge('scanGallery', {});
   var existing = await fetchAll(function () { return sb.from('sci_gallery').select('id,folder_id').order('seq'); });
   var byFolder = {}; existing.forEach(function (r) { if (r.folder_id) byFolder[r.folder_id] = r.id; });
-  var stamp = nowStr();
+  var stamp = nowStr(), seen = {};
   for (var i = 0; i < albums.length; i++) {
-    var a = albums[i];
+    var a = albums[i]; seen[a.folder_id] = 1;
     var row = { album_name: a.album_name, event_date: a.event_date, cover_url: a.cover_url, photo_count: String(a.photos.length),
       photos_json: JSON.stringify(a.photos), folder_id: a.folder_id, status: 'published', synced_at: stamp };
     if (byFolder[a.folder_id]) ck(await sb.from('sci_gallery').update(row).eq('id', byFolder[a.folder_id]));
     else ck(await sb.from('sci_gallery').insert(row));
   }
-  return { success: true, count: albums.length };
+  // อัลบั้มที่ระบุตำแหน่งเอง (อยู่นอกโฟลเดอร์ Gallery): อัปเดตรูปแต่คงชื่อ/วันที่ที่ตั้งไว้
+  var manual = 0, failed = 0;
+  for (var j = 0; j < existing.length; j++) {
+    var e = existing[j]; if (!e.folder_id || seen[e.folder_id]) continue;
+    try {
+      var m = await bridge('scanFolder', { folder: e.folder_id });
+      ck(await sb.from('sci_gallery').update({ cover_url: m.cover_url, photo_count: String(m.photos.length), photos_json: JSON.stringify(m.photos), synced_at: stamp }).eq('id', e.id));
+      manual++;
+    } catch (err) { failed++; }
+  }
+  return { success: true, count: albums.length, manual: manual, failed: failed };
+};
+// เพิ่ม/อัปเดตอัลบั้มจากโฟลเดอร์ Drive ที่ระบุลิงก์เอง (ที่ไหนก็ได้ที่ Bridge เข้าถึงได้)
+API.api_adminAddAlbumByFolder = async function (t, link, name, date) {
+  await me();
+  var a = await bridge('scanFolder', { folder: String(link || '') });
+  var row = { album_name: str(name).trim() || a.album_name, event_date: /^\d{4}-\d{2}-\d{2}$/.test(str(date)) ? date : a.event_date, cover_url: a.cover_url,
+    photo_count: String(a.photos.length), photos_json: JSON.stringify(a.photos), folder_id: a.folder_id, status: 'published', synced_at: nowStr() };
+  var ex = ck(await sb.from('sci_gallery').select('id').eq('folder_id', a.folder_id));
+  if (ex.length) ck(await sb.from('sci_gallery').update(row).eq('id', ex[0].id)); else ck(await sb.from('sci_gallery').insert(row));
+  return { success: true, name: row.album_name, photos: a.photos.length, updated: ex.length > 0 };
 };
 API.api_adminCreateWorkAttachmentFolder = async function (t, sheet, workId) {
   await me();
@@ -793,6 +813,160 @@ API.api_adminSubHistory = async function (t, fromDate, toDate) {
 };
 
 
+
+// ================= สัปดาห์วิทยาศาสตร์: สมัคร / ตัดสิน / ประกาศผล (รายปี) =================
+function swJson_(v, d) { try { var x = JSON.parse(v); return x == null ? d : x; } catch (e) { return d; } }
+function swEventOut_(e, acts) {
+  return { id: e.id, year: e.year, title: e.title, description: e.description, start_date: e.start_date, end_date: e.end_date,
+    reg_open: e.reg_open, reg_close: e.reg_close, status: e.status,
+    activities: acts.filter(function (a) { return a.event_id === e.id; }).sort(byOrder).map(function (a) {
+      return { id: a.id, event_id: a.event_id, name: a.name, category: a.category, level: a.level, description: a.description, venue: a.venue,
+        activity_date: a.activity_date, team_min: Number(a.team_min) || 1, team_max: Number(a.team_max) || 1, max_teams: a.max_teams === '' ? 0 : Number(a.max_teams) || 0,
+        reg_open: a.reg_open, criteria: swJson_(a.criteria, []), award_rule: swJson_(a.award_rule, {}), results_public: a.results_public, order_no: a.order_no };
+    }) };
+}
+// รายการปีที่เผยแพร่ (หน้าสาธารณะ) — ผู้ดูแลที่ล็อกอินอยู่จะเห็นฉบับร่างด้วย
+API.api_swGetEvents = async function () {
+  needSb();
+  var ev = ck(await sb.from('sci_sw_events').select('*').order('year', { ascending: false }));
+  var ac = ck(await sb.from('sci_sw_activities').select('*').order('seq'));
+  return ev.map(function (e) { return swEventOut_(e, ac); });
+};
+API.api_swGetResults = async function (eventId) {
+  needSb();
+  var rows = ck(await sb.from('sci_sw_results').select('*').eq('event_id', String(eventId)).order('seq'));
+  return rows.map(function (r) { return { activity_id: r.activity_id, rank: r.rank, team_name: r.team_name, members_text: r.members_text, school: r.school, score: r.score, award: r.award }; });
+};
+API.api_swRegister = async function (activityId, team, members, school, advisor, phone, email, note) {
+  needSb();
+  return ck(await sb.rpc('sci_sw_register', { p_activity: String(activityId), p_team: String(team || ''), p_members: members || [], p_school: String(school || ''),
+    p_advisor: String(advisor || ''), p_phone: String(phone || ''), p_email: String(email || ''), p_note: String(note || '') }));
+};
+API.api_swLookup = async function (code, phone) {
+  needSb();
+  return ck(await sb.rpc('sci_sw_lookup', { p_code: String(code || ''), p_phone: String(phone || '') }));
+};
+
+// --- ผู้ดูแล ---
+function swNum_(v) { return v === '' || v == null ? '' : String(Math.max(0, Math.floor(Number(v) || 0))); }
+API.api_swAdminSaveEvent = async function (t, o) {
+  await me();
+  var row = { year: str(o.year).trim(), title: str(o.title).trim(), description: str(o.description), start_date: str(o.start_date), end_date: str(o.end_date),
+    reg_open: str(o.reg_open), reg_close: str(o.reg_close), status: o.status === 'published' ? 'published' : 'draft' };
+  if (!/^\d{4}$/.test(row.year)) throw new Error('ปี พ.ศ. ต้องเป็นตัวเลข 4 หลัก เช่น 2569');
+  if (!row.title) throw new Error('กรุณาตั้งชื่องาน');
+  if (row.reg_open && row.reg_close && row.reg_open > row.reg_close) throw new Error('วันปิดรับสมัครต้องไม่ก่อนวันเปิดรับสมัคร');
+  if (o.id) return ck(await sb.from('sci_sw_events').update(row).eq('id', String(o.id)).select('*'))[0];
+  return ck(await sb.from('sci_sw_events').insert(row).select('*'))[0];
+};
+API.api_swAdminDeleteEvent = async function (t, id) { await me(); ck(await sb.from('sci_sw_events').delete().eq('id', String(id))); return { success: true }; };
+API.api_swAdminSaveActivity = async function (t, o) {
+  await me();
+  var crit = (Array.isArray(o.criteria) ? o.criteria : []).map(function (c) { return { name: str(c.name).trim().slice(0, 80), max: Math.max(1, Math.min(1000, Number(c.max) || 0)) }; }).filter(function (c) { return c.name && c.max; });
+  var tmin = Math.max(1, Math.floor(Number(o.team_min) || 1)), tmax = Math.max(tmin, Math.floor(Number(o.team_max) || tmin));
+  var ar = o.award_rule || {};
+  var rule = ar.mode === 'rank' ? { mode: 'rank', honor: Math.max(0, Math.floor(Number(ar.honor) || 0)) }
+    : { mode: 'percent', gold: Number(ar.gold) || 80, silver: Number(ar.silver) || 70, bronze: Number(ar.bronze) || 60 };
+  var row = { event_id: str(o.event_id), name: str(o.name).trim(), category: str(o.category), level: str(o.level), description: str(o.description), venue: str(o.venue),
+    activity_date: str(o.activity_date), team_min: String(tmin), team_max: String(tmax), max_teams: swNum_(o.max_teams), reg_open: o.reg_open === 'no' ? 'no' : 'yes',
+    criteria: JSON.stringify(crit), award_rule: JSON.stringify(rule), order_no: String(Number(o.order_no) || 0) };
+  if (!row.event_id) throw new Error('ไม่พบปีที่จะเพิ่มรายการ');
+  if (!row.name) throw new Error('กรุณากรอกชื่อรายการ');
+  if (o.id) return ck(await sb.from('sci_sw_activities').update(row).eq('id', String(o.id)).select('*'))[0];
+  return ck(await sb.from('sci_sw_activities').insert(row).select('*'))[0];
+};
+API.api_swAdminDeleteActivity = async function (t, id) { await me(); ck(await sb.from('sci_sw_activities').delete().eq('id', String(id))); return { success: true }; };
+// คัดลอกรายการแข่งขันทั้งหมดจากปีที่แล้วไปปีใหม่ (ไม่คัดลอกใบสมัคร/คะแนน/ผล)
+API.api_swAdminCopyEvent = async function (t, fromId, year, title) {
+  await me();
+  var src = ck(await sb.from('sci_sw_events').select('*').eq('id', String(fromId)))[0];
+  if (!src) throw new Error('ไม่พบปีต้นทาง');
+  if (!/^\d{4}$/.test(String(year))) throw new Error('ปี พ.ศ. ต้องเป็นตัวเลข 4 หลัก');
+  var ne = ck(await sb.from('sci_sw_events').insert({ year: String(year), title: str(title) || ('สัปดาห์วิทยาศาสตร์ ' + year), description: src.description, status: 'draft' }).select('*'))[0];
+  var acts = ck(await sb.from('sci_sw_activities').select('*').eq('event_id', src.id).order('seq'));
+  if (acts.length) ck(await sb.from('sci_sw_activities').insert(acts.map(function (a) {
+    return { event_id: ne.id, name: a.name, category: a.category, level: a.level, description: a.description, venue: a.venue, activity_date: '', team_min: a.team_min, team_max: a.team_max,
+      max_teams: a.max_teams, reg_open: 'yes', criteria: a.criteria, award_rule: a.award_rule, results_public: 'no', order_no: a.order_no };
+  })));
+  return { success: true, id: ne.id, copied: acts.length };
+};
+API.api_swAdminRegs = async function (t, eventId) {
+  await me();
+  var rows = ck(await sb.from('sci_sw_registrations').select('*').eq('event_id', String(eventId)).order('seq'));
+  return rows.map(function (r) { r.members = swJson_(r.members, []); delete r.seq; return r; });
+};
+API.api_swAdminSetRegStatus = async function (t, id, status, note) {
+  await me();
+  if (['pending', 'approved', 'rejected', 'withdrawn'].indexOf(status) < 0) throw new Error('สถานะไม่ถูกต้อง');
+  var upd = { status: status }; if (note != null) upd.admin_note = str(note).slice(0, 500);
+  ck(await sb.from('sci_sw_registrations').update(upd).eq('id', String(id)));
+  return { success: true };
+};
+API.api_swAdminDeleteReg = async function (t, id) { await me(); ck(await sb.from('sci_sw_registrations').delete().eq('id', String(id))); return { success: true }; };
+API.api_swAdminUpdateReg = async function (t, o) {
+  await me();
+  var members = (Array.isArray(o.members) ? o.members : []).map(function (m) { return { name: str(m.name).trim(), class: str(m.class).trim() }; }).filter(function (m) { return m.name; });
+  ck(await sb.from('sci_sw_registrations').update({ team_name: str(o.team_name), members: JSON.stringify(members), school: str(o.school), advisor: str(o.advisor), phone: str(o.phone), email: str(o.email) }).eq('id', String(o.id)));
+  return { success: true };
+};
+// ใบสมัครที่อนุมัติ + คะแนนของทุกกรรมการ ในรายการหนึ่ง
+API.api_swAdminScoreSheet = async function (t, activityId) {
+  var who = await me();
+  var regs = ck(await sb.from('sci_sw_registrations').select('*').eq('activity_id', String(activityId)).eq('status', 'approved').order('seq'));
+  var ids = regs.map(function (r) { return r.id; });
+  var scores = ids.length ? ck(await sb.from('sci_sw_scores').select('*').in('registration_id', ids)) : [];
+  return { judge: who.username, regs: regs.map(function (r) { r.members = swJson_(r.members, []); delete r.seq; return r; }),
+    scores: scores.map(function (x) { return { registration_id: x.registration_id, judge: x.judge, scores: swJson_(x.scores, []), total: Number(x.total) || 0, comment: x.comment }; }) };
+};
+API.api_swAdminSaveScore = async function (t, regId, scoresArr, comment) {
+  var who = await me();
+  var reg = ck(await sb.from('sci_sw_registrations').select('activity_id').eq('id', String(regId)))[0];
+  if (!reg) throw new Error('ไม่พบใบสมัคร');
+  var act = ck(await sb.from('sci_sw_activities').select('criteria').eq('id', reg.activity_id))[0];
+  var crit = swJson_(act && act.criteria, []);
+  if (!crit.length) throw new Error('ยังไม่ได้ตั้งเกณฑ์การให้คะแนนของรายการนี้');
+  var vals = crit.map(function (c, i) {
+    var v = Number((scoresArr || [])[i]); if (!isFinite(v)) v = 0;
+    if (v < 0 || v > c.max) throw new Error('คะแนน "' + c.name + '" ต้องอยู่ระหว่าง 0 - ' + c.max);
+    return Math.round(v * 100) / 100;
+  });
+  var total = vals.reduce(function (a, b) { return a + b; }, 0);
+  ck(await sb.from('sci_sw_scores').upsert({ registration_id: String(regId), judge: who.username, scores: JSON.stringify(vals), total: total, comment: str(comment).slice(0, 500),
+    updated_at: nowStr() }, { onConflict: 'registration_id,judge' }));
+  return { success: true, total: total };
+};
+API.api_swAdminSaveResults = async function (t, activityId, rows, isPublic) {
+  await me();
+  return ck(await sb.rpc('sci_sw_save_results', { p_activity: String(activityId), p_rows: rows || [], p_public: !!isPublic }));
+};
+API.api_swAdminResults = async function (t, activityId) {
+  await me();
+  return ck(await sb.from('sci_sw_results').select('*').eq('activity_id', String(activityId)).order('rank'));
+};
+
+// คำนวณอันดับ/รางวัล (ฟังก์ชันล้วน ใช้ได้ทั้งหน้าแอดมินและทดสอบ)
+// regs: ใบสมัครที่อนุมัติ | scores: [{registration_id, judge, total}] | act: รายการแข่งขัน (criteria, award_rule)
+function swComputeResults(act, regs, scores) {
+  var maxTotal = (act.criteria || []).reduce(function (a, c) { return a + (Number(c.max) || 0); }, 0);
+  var rule = act.award_rule || { mode: 'percent', gold: 80, silver: 70, bronze: 60 };
+  var rows = regs.map(function (r) {
+    var mine = scores.filter(function (x) { return x.registration_id === r.id; });
+    var avg = mine.length ? mine.reduce(function (a, x) { return a + (Number(x.total) || 0); }, 0) / mine.length : null;
+    return { reg: r, judges: mine.length, avg: avg, pct: avg == null || !maxTotal ? null : avg / maxTotal * 100 };
+  });
+  var scored = rows.filter(function (x) { return x.avg != null; }).sort(function (a, b) { return b.avg - a.avg; });
+  var rank = 0, prev = null;
+  scored.forEach(function (x, i) { if (prev === null || Math.abs(x.avg - prev) > 1e-9) rank = i + 1; x.rank = rank; prev = x.avg; });
+  scored.forEach(function (x) {
+    if (rule.mode === 'rank') x.award = x.rank === 1 ? 'ชนะเลิศ' : x.rank === 2 ? 'รองชนะเลิศอันดับ 1' : x.rank === 3 ? 'รองชนะเลิศอันดับ 2' : (x.rank <= 3 + (rule.honor || 0) ? 'ชมเชย' : 'เข้าร่วม');
+    else x.award = x.pct >= rule.gold ? 'เหรียญทอง' : x.pct >= rule.silver ? 'เหรียญเงิน' : x.pct >= rule.bronze ? 'เหรียญทองแดง' : 'เข้าร่วม';
+  });
+  rows.filter(function (x) { return x.avg == null; }).forEach(function (x) { x.rank = 0; x.award = ''; });
+  return scored.concat(rows.filter(function (x) { return x.avg == null; }));
+}
+if (typeof window !== 'undefined') window.swComputeResults = swComputeResults;
+if (typeof module !== 'undefined') module.exports.swComputeResults = swComputeResults;
+
 // ================= จัดสอนแทน: เครื่องมือเสนอแผน (แบบ EasyTeach — 3 แผน ให้คะแนนตามเกณฑ์) =================
 var SUB_CRIT = {
   similar: ['วิชาใกล้เคียง', 'สอนวิชาเดียวกัน วิชาในกลุ่มเดียวกัน หรือสอนชั้นนี้อยู่แล้ว'],
@@ -940,7 +1114,7 @@ function SubEngine(data) {
   };
 }
 if (typeof window !== 'undefined') window.SubEngine = SubEngine;
-if (typeof module !== 'undefined') module.exports = { SubEngine: SubEngine, subCfgNorm_: subCfgNorm_, subFieldOf_: subFieldOf_, subMajorScore_: subMajorScore_ };
+if (typeof module !== 'undefined') module.exports = Object.assign(module.exports || {}, { SubEngine: SubEngine, subCfgNorm_: subCfgNorm_, subFieldOf_: subFieldOf_, subMajorScore_: subMajorScore_ });
 
 // ================= ตัวห่อ google.script.run =================
 function makeRunner() {

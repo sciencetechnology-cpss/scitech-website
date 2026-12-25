@@ -1,0 +1,44 @@
+/* ===== ธีมหน้าเว็บ: ปรับตัวแปรสีด้วย data-theme และรูปแบบหน้าแรกด้วย data-layout ===== */
+html[data-theme="green"]      { --primary:#1b7a4b; --primary-dark:#145c38; --accent:#f59e0b; --hero-a:#1b7a4b; --hero-b:#6cc08b; }
+html[data-theme="sunset"]     { --primary:#c2410c; --primary-dark:#9a3412; --accent:#7c3aed; --hero-a:#e11d48; --hero-b:#fb923c; }
+html[data-theme="night"]      { --primary:#312e81; --primary-dark:#1e1b4b; --accent:#06b6d4; --hero-a:#1e1b4b; --hero-b:#4338ca; }
+html[data-theme="songkran"]   { --primary:#0284c7; --primary-dark:#075985; --accent:#f59e0b; --hero-a:#0284c7; --hero-b:#67e8f9; }
+html[data-theme="loykrathong"]{ --primary:#7c2d12; --primary-dark:#431407; --accent:#f59e0b; --hero-a:#1e1b4b; --hero-b:#c2410c; }
+html[data-theme="newyear"]    { --primary:#0f172a; --primary-dark:#020617; --accent:#eab308; --hero-a:#0f172a; --hero-b:#7c3aed; }
+html[data-theme="christmas"]  { --primary:#991b1b; --primary-dark:#7f1d1d; --accent:#15803d; --hero-a:#991b1b; --hero-b:#15803d; }
+html[data-theme="cny"]        { --primary:#b91c1c; --primary-dark:#7f1d1d; --accent:#eab308; --hero-a:#b91c1c; --hero-b:#f59e0b; }
+html[data-theme="sciweek"]    { --primary:#6d28d9; --primary-dark:#4c1d95; --accent:#10b981; --hero-a:#4c1d95; --hero-b:#06b6d4; }
+html[data-theme="mother"]     { --primary:#0369a1; --primary-dark:#0c4a6e; --accent:#ec4899; --hero-a:#0ea5e9; --hero-b:#f9a8d4; }
+html[data-theme="night"] body { background:#0f1226; --bg:#0f1226; --card-bg:#1a1d3a; --text:#e6e8ff; --text-light:#a5a9d6; --border:#2b2f5c; }
+html[data-theme="night"] .card, html[data-theme="night"] .detail-box { background:var(--card-bg); color:var(--text); }
+
+/* ----- ฮีโร่ทุกแบบ ใช้ตัวแปร --hero-a/--hero-b ถ้ามี ----- */
+.hero { position:relative; overflow:hidden; }
+.hero.hero-themed { background:linear-gradient(135deg,var(--hero-a,var(--primary)),var(--hero-b,var(--primary-dark))); color:#fff; }
+.hero.hero-img { background-size:cover; background-position:center; }
+.hero .hero-banner { display:inline-block; background:rgba(255,255,255,.2); border:1px solid rgba(255,255,255,.45); padding:4px 14px; border-radius:99px; font-size:14px; margin-bottom:10px; backdrop-filter:blur(4px); }
+.hero .hero-actions { margin-top:18px; display:flex; gap:10px; flex-wrap:wrap; justify-content:inherit; }
+.hero .hero-actions a { background:#fff; color:var(--primary-dark); padding:9px 20px; border-radius:99px; font-weight:600; text-decoration:none; font-size:15px; box-shadow:0 3px 10px rgba(0,0,0,.15); }
+.hero .hero-actions a.ghost { background:transparent; color:#fff; border:1.5px solid rgba(255,255,255,.8); box-shadow:none; }
+.hero .hero-deco { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+.hero .hero-deco span { position:absolute; top:-40px; animation:heroFall linear infinite; opacity:.85; }
+@keyframes heroFall { to { transform:translateY(420px) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hero .hero-deco { display:none; } }
+
+/* layout: center (เน้นกลาง ตัวใหญ่) */
+html[data-layout="center"] .hero { text-align:center; padding:64px 20px 56px; border-radius:var(--radius); }
+html[data-layout="center"] .hero h1 { font-size:clamp(28px,5vw,44px); }
+html[data-layout="center"] .hero .hero-actions { justify-content:center; }
+/* layout: split (ข้อความซ้าย รูปขวา) */
+.hero-split { display:grid; grid-template-columns:1.2fr 1fr; gap:24px; align-items:center; text-align:left; padding:36px 32px; }
+.hero-split .hero-pic { aspect-ratio:4/3; border-radius:18px; background:rgba(255,255,255,.18) center/cover; display:flex; align-items:center; justify-content:center; font-size:84px; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+@media (max-width:760px) { .hero-split { grid-template-columns:1fr; padding:26px 18px; } .hero-split .hero-pic { order:-1; aspect-ratio:16/9; font-size:56px; } }
+/* layout: compact (แถบบาง ๆ เห็นเนื้อหาเร็ว) */
+html[data-layout="compact"] .hero { padding:22px 24px; border-radius:var(--radius); }
+html[data-layout="compact"] .hero h1 { font-size:clamp(22px,3.4vw,30px); margin:0 0 4px; }
+/* ทางลัด (ใช้กับ layout center/split/tiles) */
+.quick-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:18px 0 6px; }
+.quick-tiles a { background:var(--card-bg,#fff); border:1px solid var(--border); border-radius:14px; padding:16px 10px; text-align:center; text-decoration:none; color:var(--text); font-weight:500; box-shadow:var(--shadow); transition:transform .15s; }
+.quick-tiles a:hover { transform:translateY(-3px); }
+.quick-tiles a .qi { display:block; font-size:28px; margin-bottom:6px; }
+.theme-ribbon { background:var(--accent); color:#fff; text-align:center; padding:6px 12px; font-size:14px; font-weight:500; }
